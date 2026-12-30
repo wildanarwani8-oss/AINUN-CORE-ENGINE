@@ -2,21 +2,18 @@ import { DatabaseSync } from "node:sqlite";
 import type { CapabilityGrant } from "./capability.ts";
 
 export type StoredCapabilityGrant = CapabilityGrant & { revokedAt?: number };
-
 export interface CapabilityStore {
   put(grant: CapabilityGrant): Promise<void>;
   get(grantId: string): Promise<StoredCapabilityGrant | undefined>;
   listActive(now?: number): Promise<readonly CapabilityGrant[]>;
   revoke(grantId: string, revokedAt?: number): Promise<boolean>;
 }
-
 type GrantRow = {
   grant_id: string; agent_id: string; tool_id: string; action: string;
   resource: string; expires_at: number; revoked_at: number | null;
 };
 const validText = (value: string): boolean =>
   typeof value === "string" && value.trim().length > 0;
-
 function fromRow(row: GrantRow): StoredCapabilityGrant {
   return {
     grantId: row.grant_id, agentId: row.agent_id, toolId: row.tool_id,
@@ -28,6 +25,7 @@ function fromRow(row: GrantRow): StoredCapabilityGrant {
 /** Durable local capability storage. It never issues or approves grants. */
 export class SqliteCapabilityStore implements CapabilityStore {
   private readonly db: DatabaseSync;
+  private closed = false;
 
   constructor(filePath: string) {
     if (!validText(filePath)) throw new Error("capability_store_invalid_path");
@@ -35,12 +33,8 @@ export class SqliteCapabilityStore implements CapabilityStore {
     this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS ainun_capability_grants (
-        grant_id TEXT PRIMARY KEY,
-        agent_id TEXT NOT NULL,
-        tool_id TEXT NOT NULL,
-        action TEXT NOT NULL,
-        resource TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
+        grant_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, tool_id TEXT NOT NULL,
+        action TEXT NOT NULL, resource TEXT NOT NULL, expires_at INTEGER NOT NULL,
         revoked_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS ainun_capability_scope_idx
@@ -63,9 +57,7 @@ export class SqliteCapabilityStore implements CapabilityStore {
         VALUES (?, ?, ?, ?, ?, ?, NULL)
       `).run(grant.grantId, grant.agentId, grant.toolId, grant.action,
         grant.resource, grant.expiresAt);
-    } catch {
-      throw new Error("capability_grant_id_collision");
-    }
+    } catch { throw new Error("capability_grant_id_collision"); }
   }
 
   async get(grantId: string): Promise<StoredCapabilityGrant | undefined> {
@@ -97,5 +89,9 @@ export class SqliteCapabilityStore implements CapabilityStore {
     return Number(result.changes) === 1;
   }
 
-  close(): void { this.db.close(); }
+  close(): void {
+    if (this.closed) return;
+    this.db.close();
+    this.closed = true;
+  }
 }
