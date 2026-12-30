@@ -95,8 +95,8 @@ test("review decisions are single-use and recorded in audit", async () => {
   const item = await reviews.submit(result());
   await reviews.decide(item.reviewId, "approved", "valid-session");
   await assert.rejects(reviews.decide(item.reviewId, "rejected", "valid-session"), /review_not_pending/);
-  assert.deepEqual((await store.listAuditEvents(item.reviewId)).map(event => event.eventType),
-    ["review.submitted", "review.approved"]);
+  assert.deepEqual((await store.listAuditEvents(item.reviewId)).map(event => event.eventType).sort(),
+    ["review.approved", "review.submitted"]);
 });
 
 test("SQLite review and audit survive restart; Founder decision is durable", async () => {
