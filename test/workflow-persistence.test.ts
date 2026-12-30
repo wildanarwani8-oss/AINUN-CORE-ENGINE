@@ -51,7 +51,7 @@ test("persistent coordinator records completed runs and actual selected agent id
       await runs.create(value);
       await runs.transition(value.runId, "queued");
       await runs.transition(value.runId, "running");
-      return runs.transition(value.runId, "succeeded");
+      return runs.transition(value.runId, "succeeded", { result: { output: {} } });
     }
   };
   const coordinator = new AgentWorkflowCoordinator(executor, workflows, runs);
@@ -120,7 +120,7 @@ test("resume safely retries an interrupted step with no linked run using idempot
       await runs.create(value);
       await runs.transition(value.runId, "queued");
       await runs.transition(value.runId, "running");
-      return runs.transition(value.runId, "succeeded");
+      return runs.transition(value.runId, "succeeded", { result: { output: {} } });
     }
   }, workflows, runs);
   const result = await coordinator.execute({ workflowId: "wf-retry-safe", steps: [{ stepId: "research", request: request() }] });
@@ -178,7 +178,7 @@ test("resume releases a blocked dependent step after its interrupted dependency 
       await runs.create(next);
       await runs.transition(next.runId, "queued");
       await runs.transition(next.runId, "running");
-      return runs.transition(next.runId, "succeeded");
+      return runs.transition(next.runId, "succeeded", { result: { output: {} } });
     }
   }, workflows, runs);
   const result = await coordinator.execute({
