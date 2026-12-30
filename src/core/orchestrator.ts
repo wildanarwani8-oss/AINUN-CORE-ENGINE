@@ -152,22 +152,32 @@ export class Orchestrator {
     await this.recordEvent(request, "run.running", { runId: run.runId });
 
     if (request.tool) {
-      const toolResult = await this.toolGateway!.execute({
-        agentId: this.runtime.agentId, toolId: request.tool.toolId,
-        action: task.action, resource: task.resource, input: request.tool.input
-      });
-      if (!toolResult.ok) {
+      try {
+        const toolResult = await this.toolGateway!.execute({
+          agentId: this.runtime.agentId, toolId: request.tool.toolId,
+          action: task.action, resource: task.resource, input: request.tool.input
+        });
+        if (!toolResult.ok) {
+          const failed = await this.store.transition(run.runId, "failed", {
+            failure: { code: "tool_execution_failed", message: "Tool execution failed." }
+          });
+          await this.recordEvent(request, "run.failed", { runId: run.runId, reason: "tool_execution_failed" });
+          return failed;
+        }
+        const completed = await this.store.transition(run.runId, "succeeded", {
+          result: { output: toolResult.output, metadata: { runtimeId: "capability-gated-tool-gateway" } }
+        });
+        await this.recordEvent(request, "run.succeeded", { runId: run.runId });
+        return completed;
+      } catch {
+        // A gateway adapter failure must not leave a durable run stuck in "running".
+        // Keep internal exception details out of the public run record and audit log.
         const failed = await this.store.transition(run.runId, "failed", {
           failure: { code: "tool_execution_failed", message: "Tool execution failed." }
         });
         await this.recordEvent(request, "run.failed", { runId: run.runId, reason: "tool_execution_failed" });
         return failed;
       }
-      const completed = await this.store.transition(run.runId, "succeeded", {
-        result: { output: toolResult.output, metadata: { runtimeId: "capability-gated-tool-gateway" } }
-      });
-      await this.recordEvent(request, "run.succeeded", { runId: run.runId });
-      return completed;
     }
 
     const invocation: AgentInvocation = {
