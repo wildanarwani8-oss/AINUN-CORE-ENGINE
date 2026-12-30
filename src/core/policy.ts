@@ -3,9 +3,8 @@ import type { ApprovalGrant, PolicyDecision, TaskRequest } from "./contracts.ts"
 const validText = (value: string): boolean => value.trim().length > 0;
 
 /**
- * Fail-closed authorization boundary.
- * Elevated and critical actions require a CEO approval bound to this exact request.
- * This is an in-memory contract evaluator, not an identity provider or persistent approval store.
+ * Elevated and critical actions require an exact, unexpired Founder approval.
+ * AINUN as CEO may coordinate work but cannot approve its own privileged actions.
  */
 export function evaluateTaskPolicy(
   request: TaskRequest,
@@ -25,13 +24,14 @@ export function evaluateTaskPolicy(
   if (request.risk === "low") {
     return { allowed: true, reason: "policy_allow" };
   }
-
   if (!approval) {
     return { allowed: false, reason: "approval_required" };
   }
 
   if (
     approval.status !== "approved" ||
+    approval.approverRole !== "founder" ||
+    !validText(approval.approvedBy) ||
     approval.actorId !== request.actor.id ||
     approval.taskId !== request.taskId ||
     approval.action !== request.action ||
@@ -44,6 +44,5 @@ export function evaluateTaskPolicy(
   if (approval.expiresAt <= now) {
     return { allowed: false, reason: "approval_expired" };
   }
-
-  return { allowed: true, reason: "valid_ceo_approval" };
+  return { allowed: true, reason: "valid_founder_approval" };
 }

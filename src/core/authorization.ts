@@ -13,22 +13,23 @@ export type AuthorizationDecision =
         | "principal_inactive"
         | "permission_denied"
         | "scope_mismatch"
-        | "sensitive_action_requires_ceo";
+        | "founder_authority_required";
     };
 
 const rolePermissions: Record<PrincipalRole, readonly string[]> = {
-  ceo: [
+  // Founder is the highest authority. AINUN's CEO role is intentionally narrower.
+  founder: [
     "task:create", "task:read", "task:cancel", "run:read", "run:execute:approved",
     "audit:read", "audit:append", "repository:write", "deployment:execute",
-    "provider:configure", "identity:manage", "governance:approve", "memory:read:scoped"
+    "provider:configure", "identity:manage", "governance:approve",
+    "memory:read:scoped", "founder:manage", "agent:assign"
   ],
-  operator: [
-    "task:create",
-    "task:read",
-    "task:cancel",
-    "run:read",
-    "audit:read"
+  ceo: [
+    "task:create", "task:read", "task:cancel", "run:read",
+    "agent:assign", "orchestration:manage", "audit:read",
+    "memory:read:scoped"
   ],
+  operator: ["task:create", "task:read", "task:cancel", "run:read", "audit:read"],
   agent: ["task:read:assigned", "run:update:assigned", "memory:read:scoped"],
   service: ["task:create:service", "run:execute:approved", "audit:append"],
   "faber-authority": ["worldstate:decide", "worldstate:read"]
@@ -36,11 +37,6 @@ const rolePermissions: Record<PrincipalRole, readonly string[]> = {
 
 const valid = (value: string): boolean => value.trim().length > 0;
 
-/**
- * Server-side RBAC + resource-scope check.
- * Principal claims are trusted only when supplied by a future verified auth adapter.
- * No request payload is allowed to assign roles or construct a trusted Principal.
- */
 export function authorize(
   principal: Principal,
   request: AuthorizationRequest
@@ -60,15 +56,17 @@ export function authorize(
     return { allowed: false, reason: "principal_inactive" };
   }
 
-  if (principal.roles.includes("ceo") && principal.kind !== "human") {
+  if (principal.roles.includes("founder") && principal.kind !== "human") {
     return { allowed: false, reason: "invalid_principal" };
   }
-
+  if (principal.roles.includes("ceo") && principal.kind !== "agent") {
+    return { allowed: false, reason: "invalid_principal" };
+  }
   if (principal.roles.includes("faber-authority") && principal.kind !== "service") {
     return { allowed: false, reason: "invalid_principal" };
   }
 
-  // World State decisions belong to FABER, not the AINUN orchestration engine.
+  // World State decisions remain FABER's authority, not AINUN's CEO authority.
   if (
     request.permission === "worldstate:decide" &&
     !principal.roles.includes("faber-authority")
@@ -76,27 +74,25 @@ export function authorize(
     return { allowed: false, reason: "permission_denied" };
   }
 
-  // Critical permissions are never delegated to agents or generic services.
-  if (
-    request.resource.sensitivity === "critical" &&
-    request.permission !== "worldstate:decide" &&
-    !principal.roles.includes("ceo")
-  ) {
-    return { allowed: false, reason: "sensitive_action_requires_ceo" };
+  // Critical resources and privileged platform actions require the Founder.
+  const founderOnly =
+    request.resource.sensitivity === "critical" ||
+    ["repository:write", "deployment:execute", "provider:configure",
+      "identity:manage", "governance:approve", "founder:manage"].includes(request.permission);
+
+  if (founderOnly && !principal.roles.includes("founder")) {
+    return { allowed: false, reason: "founder_authority_required" };
   }
 
-  const hasPermission = principal.roles.some((role) => {
-    const permissions = rolePermissions[role];
-    return permissions.includes(request.permission);
-  });
-
+  const hasPermission = principal.roles.some((role) =>
+    rolePermissions[role].includes(request.permission)
+  );
   if (!hasPermission) {
     return { allowed: false, reason: "permission_denied" };
   }
 
-  // User-owned resources are private to their owner unless the principal is CEO.
   if (
-    !principal.roles.includes("ceo") &&
+    !principal.roles.includes("founder") &&
     request.resource.ownerType === "user" &&
     request.resource.ownerId !== principal.subject
   ) {

@@ -1,12 +1,10 @@
 /**
- * Identity contracts for the trusted authentication boundary.
- *
- * A Principal must only be constructed from a successfully verified session or
- * service credential by a future identity adapter. Never build it from request
- * body fields, query parameters, or client-provided role claims.
+ * Trusted identity contracts. Principals are created only by verified server-side adapters.
+ * Never accept roles or scopes directly from a client request.
  */
 export type PrincipalKind = "human" | "agent" | "service";
 export type PrincipalRole =
+  | "founder"
   | "ceo"
   | "operator"
   | "agent"
@@ -17,7 +15,7 @@ export type Principal = {
   subject: string;
   kind: PrincipalKind;
   roles: readonly PrincipalRole[];
-  /** Module identifiers explicitly assigned by trusted server-side policy. */
+  /** Explicit module assignments from trusted server-side policy. */
   moduleScopes?: readonly string[];
   status: "active" | "suspended" | "revoked";
   issuer: string;

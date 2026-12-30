@@ -18,6 +18,9 @@ export type ApprovalGrant = {
   approvalId: string;
   status: "approved";
   actorId: string;
+  /** The human Founder who issued the approval. */
+  approvedBy: string;
+  approverRole: "founder";
   taskId: string;
   action: string;
   resource: string;
@@ -26,7 +29,7 @@ export type ApprovalGrant = {
 };
 
 export type PolicyDecision =
-  | { allowed: true; reason: "policy_allow" | "valid_ceo_approval" }
+  | { allowed: true; reason: "policy_allow" | "valid_founder_approval" }
   | { allowed: false; reason: "invalid_request" | "policy_denied" | "approval_required" | "approval_mismatch" | "approval_expired" };
 
 export type RunStatus =
