@@ -16,6 +16,7 @@ on:
       - feat/ainun-cp13-tool-execution-audit
       - feat/ainun-cp14-persistent-principal-store
       - feat/ainun-cp15-principal-authorization-service
+      - feat/ainun-cp16-orchestrator-principal-integration
   pull_request:
     branches:
       - main
@@ -30,6 +31,7 @@ on:
       - feat/ainun-cp13-tool-execution-audit
       - feat/ainun-cp14-persistent-principal-store
       - feat/ainun-cp15-principal-authorization-service
+      - feat/ainun-cp16-orchestrator-principal-integration
   workflow_dispatch:
 
 permissions:
