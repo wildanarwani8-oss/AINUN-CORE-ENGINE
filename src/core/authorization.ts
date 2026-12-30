@@ -86,7 +86,7 @@ export function authorize(
     return { allowed: false, reason: "permission_denied" };
   }
 
-  // Non-CEO principals are restricted to their own user scope or assigned module.
+  // User-owned resources are private to their owner unless the principal is CEO.
   if (
     !principal.roles.includes("ceo") &&
     request.resource.ownerType === "user" &&
