@@ -31,10 +31,16 @@ function sha256(value: string | Uint8Array): string {
  * The destination is caller-selected; filenames are derived only from validated handoff IDs.
  */
 export class ArtifactExportAdapter {
+  private readonly handoffs: Pick<DeliverableHandoffService, "read">;
+  private readonly now: () => number;
+
   constructor(
-    private readonly handoffs: Pick<DeliverableHandoffService, "read">,
-    private readonly now: () => number = Date.now
-  ) {}
+    handoffs: Pick<DeliverableHandoffService, "read">,
+    now: () => number = Date.now
+  ) {
+    this.handoffs = handoffs;
+    this.now = now;
+  }
 
   async export(handoffId: string, outputDirectory: string): Promise<ArtifactExportReceipt> {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(handoffId) || !outputDirectory.trim()) {
