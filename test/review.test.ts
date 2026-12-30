@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   FounderReviewService, InMemoryFounderReviewStore, SqliteFounderReviewStore
+  type FounderReviewStore
 } from "../src/core/review.ts";
 import type { AgentCollaborationResult } from "../src/core/collaboration.ts";
 import type { Principal } from "../src/core/identity.ts";
@@ -39,7 +40,7 @@ function result(): AgentCollaborationResult {
     }
   };
 }
-function service(store = new InMemoryFounderReviewStore(), identity: Principal | null = founder) {
+function service(store: FounderReviewStore = new InMemoryFounderReviewStore(), identity: Principal | null = founder) {
   return new FounderReviewService({
     verifyFounderSession: async credential => credential === "valid-session" ? identity : null
   }, store, () => 10_000);
