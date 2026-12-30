@@ -22,6 +22,7 @@ const agent: Principal = {
   subject: "agent-ainun",
   kind: "agent",
   roles: ["agent"],
+  moduleScopes: ["agent-ainun"],
   status: "active",
   issuer: "trusted-service-adapter"
 };
