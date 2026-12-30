@@ -16,7 +16,7 @@ export type AgentWorkflowPlan = {
 
 export type WorkflowStepResult =
   | { stepId: string; status: "succeeded"; run: RunRecord }
-  | { stepId: string; status: "failed"; code: "orchestration_failed" }
+  | { stepId: string; status: "failed"; code: "orchestration_failed" | "invalid_output" }
   | { stepId: string; status: "blocked"; blockedBy: readonly string[] }
   | { stepId: string; status: "interrupted"; runId?: string };
 
