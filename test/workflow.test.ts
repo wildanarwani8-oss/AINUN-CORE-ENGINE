@@ -28,7 +28,8 @@ function run(taskId: string, status: RunRecord["status"] = "succeeded"): RunReco
   return {
     runId: `run-${taskId}`, taskId, idempotencyKey: `idem-${taskId}`,
     actorId: "ainun-core", action: "agent.assign", resource: "module:research",
-    agentId: "plato", status, createdAt: 1, updatedAt: 2
+    agentId: "plato", status, createdAt: 1, updatedAt: 2,
+    ...(status === "succeeded" ? { result: { output: {} } } : {})
   };
 }
 
@@ -221,5 +222,72 @@ test("workflow refuses to overwrite caller-provided input with dependency output
     ]
   });
   assert.equal(calls, 1);
+  assert.equal(result.steps[1].status, "failed");
+});
+
+
+test("workflow aggregates validated successful outputs in declared plan order", async () => {
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) {
+      return { ...run(value.task.taskId), result: { output: { task: value.task.taskId, accepted: true } } };
+    }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-aggregate-order",
+    steps: [
+      { stepId: "second", request: request("second") },
+      { stepId: "first", request: request("first") }
+    ]
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.aggregate.successfulStepCount, 2);
+  assert.deepEqual(result.aggregate.outputs.map(entry => entry.stepId), ["second", "first"]);
+  assert.deepEqual(result.aggregate.outputs.map(entry => entry.output.task), ["second", "first"]);
+});
+
+test("workflow rejects non-object, non-JSON and oversized outputs from the aggregate", async () => {
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) {
+      if (value.task.taskId === "primitive") {
+        return { ...run("primitive"), result: { output: "not-an-object" } };
+      }
+      return { ...run(value.task.taskId), result: { output: { large: "x".repeat(65537) } } };
+    }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-invalid-outputs",
+    steps: [
+      { stepId: "primitive", request: request("primitive") },
+      { stepId: "oversized", request: request("oversized") }
+    ]
+  });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.steps.map(step => step.status === "failed" ? step.code : step.status),
+    ["invalid_output", "invalid_output"]);
+  assert.equal(result.aggregate.successfulStepCount, 0);
+  assert.deepEqual(result.aggregate.outputs, []);
+});
+
+test("workflow rejects unsafe nested output values before forwarding them", async () => {
+  let downstreamCalls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) {
+      if (value.task.taskId === "research") {
+        return { ...run("research"), result: { output: { findings: { constructor: "unsafe" } } } };
+      }
+      downstreamCalls += 1;
+      return run("review");
+    }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-unsafe-output",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], inputFrom: [
+        { stepId: "research", outputKey: "findings", inputKey: "findings" }
+      ], request: request("review") }
+    ]
+  });
+  assert.equal(downstreamCalls, 0);
   assert.equal(result.steps[1].status, "failed");
 });
