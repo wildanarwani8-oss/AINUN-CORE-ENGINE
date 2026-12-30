@@ -60,6 +60,14 @@ export function authorize(
     return { allowed: false, reason: "principal_inactive" };
   }
 
+  if (principal.roles.includes("ceo") && principal.kind !== "human") {
+    return { allowed: false, reason: "invalid_principal" };
+  }
+
+  if (principal.roles.includes("faber-authority") && principal.kind !== "service") {
+    return { allowed: false, reason: "invalid_principal" };
+  }
+
   // World State decisions belong to FABER, not the AINUN orchestration engine.
   if (
     request.permission === "worldstate:decide" &&
