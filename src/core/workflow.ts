@@ -126,10 +126,8 @@ export class AgentWorkflowCoordinator {
         }
         continue;
       }
-      if (persisted.status === "failed" || persisted.status === "blocked") {
-        results.set(step.stepId, persisted.status === "blocked"
-          ? { stepId: step.stepId, status: "blocked", blockedBy: step.dependsOn ?? [] }
-          : { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+      if (persisted.status === "failed") {
+        results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
         continue;
       }
 
@@ -143,7 +141,7 @@ export class AgentWorkflowCoordinator {
         continue;
       }
       if (prior) {
-        if (persisted.status === "pending" || persisted.status === "interrupted") {
+        if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", prior.runId, prior.agentId);
         } else if (!persisted.runId) {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", prior.runId, prior.agentId);
@@ -168,7 +166,7 @@ export class AgentWorkflowCoordinator {
         continue;
       }
 
-      if (persisted.status === "pending" || persisted.status === "interrupted") {
+      if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
         this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
       }
       try {
