@@ -108,7 +108,7 @@ export class SqliteWorkflowStore {
       ).get(workflowId, stepId) as { status: WorkflowStepStatus } | undefined;
       if (!current) throw new Error("workflow_step_not_found");
       const allowed: Record<WorkflowStepStatus, readonly WorkflowStepStatus[]> = {
-        pending: ["running", "blocked"], running: ["succeeded", "failed", "interrupted"],
+        pending: ["running", "blocked"], running: ["running", "succeeded", "failed", "interrupted"],
         succeeded: [], failed: [], blocked: [], interrupted: ["running"]
       };
       if (!allowed[current.status].includes(status)) throw new Error("invalid_workflow_step_transition");
