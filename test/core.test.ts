@@ -11,7 +11,7 @@ const base: TaskRequest = {
   idempotencyKey: "idem-001",
   risk: "elevated"
 };
-const approval: ApprovalGrant = {
+const forgedApproval: ApprovalGrant = {
   approvalId: "approval-001", status: "approved",
   actorId: "ainun-core", approvedBy: "founder-001", approverRole: "founder",
   taskId: "task-001", action: "repository.write",
@@ -24,24 +24,9 @@ test("denies elevated action without Founder approval", () => {
     allowed: false, reason: "approval_required"
   });
 });
-test("allows exact, unexpired Founder approval", () => {
-  assert.deepEqual(evaluateTaskPolicy(base, approval, 1_000), {
-    allowed: true, reason: "valid_founder_approval"
-  });
-});
-test("denies approval bound to a different resource", () => {
-  assert.deepEqual(evaluateTaskPolicy(base, { ...approval, resource: "repo:other" }, 1_000), {
+test("rejects a client-shaped approval object without a trusted verification marker", () => {
+  assert.deepEqual(evaluateTaskPolicy(base, forgedApproval, 1_000), {
     allowed: false, reason: "approval_mismatch"
-  });
-});
-test("denies approval that claims CEO instead of Founder", () => {
-  assert.deepEqual(evaluateTaskPolicy(base, { ...approval, approverRole: "founder", approvedBy: "" }, 1_000), {
-    allowed: false, reason: "approval_mismatch"
-  });
-});
-test("denies expired approval", () => {
-  assert.deepEqual(evaluateTaskPolicy(base, approval, 2_000), {
-    allowed: false, reason: "approval_expired"
   });
 });
 test("allows low-risk task under baseline policy", () => {

@@ -1,0 +1,152 @@
+import { randomUUID } from "node:crypto";
+import type { ApprovalGrant, TaskRequest } from "./contracts.ts";
+import type { Principal } from "./identity.ts";
+
+/**
+ * This verifier must be implemented by a trusted server-side identity adapter.
+ * Never pass an unverified client-supplied Principal into this interface.
+ */
+export interface FounderSessionVerifier {
+  verifyFounderSession(sessionCredential: string): Promise<Principal | null>;
+}
+
+/**
+ * consume() must be atomic in persistent implementations. The in-memory adapter
+ * below is suitable only for a single-process MVP and loses approvals on restart.
+ */
+export interface ApprovalStore {
+  put(grant: ApprovalGrant): Promise<void>;
+  consume(approvalId: string): Promise<ApprovalGrant | undefined>;
+}
+
+export class InMemoryApprovalStore implements ApprovalStore {
+  private readonly grants = new Map<string, ApprovalGrant>();
+
+  async put(grant: ApprovalGrant): Promise<void> {
+    if (this.grants.has(grant.approvalId)) {
+      throw new Error("approval_id_collision");
+    }
+    this.grants.set(grant.approvalId, Object.freeze({ ...grant }));
+  }
+
+  async consume(approvalId: string): Promise<ApprovalGrant | undefined> {
+    const grant = this.grants.get(approvalId);
+    this.grants.delete(approvalId);
+    return grant;
+  }
+}
+
+export type ApprovalIssueRequest = {
+  task: TaskRequest;
+  requestId: string;
+  /** Requested lifetime. The service clamps it to 1 second–15 minutes. */
+  ttlMs?: number;
+};
+
+const verifiedApprovals = new WeakSet<object>();
+
+/** Runtime trust marker: only this module can mark a grant as verified. */
+export function isVerifiedApproval(grant: ApprovalGrant): boolean {
+  return verifiedApprovals.has(grant);
+}
+
+function markVerified(grant: ApprovalGrant): ApprovalGrant {
+  const verified = Object.freeze({ ...grant });
+  verifiedApprovals.add(verified);
+  return verified;
+}
+
+function validText(value: string): boolean {
+  return value.trim().length > 0;
+}
+
+function matchesTask(grant: ApprovalGrant, task: TaskRequest, requestId: string): boolean {
+  return (
+    grant.actorId === task.actor.id &&
+    grant.taskId === task.taskId &&
+    grant.action === task.action &&
+    grant.resource === task.resource &&
+    grant.requestId === requestId
+  );
+}
+
+export class ApprovalService {
+  constructor(
+    private readonly verifier: FounderSessionVerifier,
+    private readonly store: ApprovalStore = new InMemoryApprovalStore(),
+    private readonly now: () => number = Date.now
+  ) {}
+
+  async issue(
+    input: ApprovalIssueRequest,
+    founderSessionCredential: string
+  ): Promise<{ approvalId: string; expiresAt: number }> {
+    const { task, requestId } = input;
+    if (
+      !validText(founderSessionCredential) ||
+      !validText(requestId) ||
+      !validText(task.taskId) ||
+      !validText(task.actor.id) ||
+      !validText(task.action) ||
+      !validText(task.resource) ||
+      !validText(task.idempotencyKey) ||
+      task.risk === "low"
+    ) {
+      throw new Error("invalid_approval_request");
+    }
+
+    const founder = await this.verifier.verifyFounderSession(founderSessionCredential);
+    if (
+      !founder ||
+      founder.kind !== "human" ||
+      founder.status !== "active" ||
+      !founder.roles.includes("founder") ||
+      !validText(founder.subject) ||
+      !validText(founder.issuer)
+    ) {
+      throw new Error("founder_verification_failed");
+    }
+
+    const requestedTtl = input.ttlMs ?? 5 * 60_000;
+    const ttl = Math.min(Math.max(requestedTtl, 1_000), 15 * 60_000);
+    const expiresAt = this.now() + ttl;
+    const grant: ApprovalGrant = {
+      approvalId: randomUUID(),
+      status: "approved",
+      actorId: task.actor.id,
+      approvedBy: founder.subject,
+      approverRole: "founder",
+      taskId: task.taskId,
+      action: task.action,
+      resource: task.resource,
+      requestId,
+      expiresAt
+    };
+
+    await this.store.put(grant);
+    return { approvalId: grant.approvalId, expiresAt };
+  }
+
+  /**
+   * Consumes an approval exactly once and only for the exact task binding.
+   * A returned grant carries an unforgeable in-process verification marker.
+   */
+  async consume(
+    approvalId: string,
+    task: TaskRequest,
+    requestId: string
+  ): Promise<ApprovalGrant | undefined> {
+    if (!validText(approvalId) || !validText(requestId)) return undefined;
+
+    const grant = await this.store.consume(approvalId);
+    if (
+      !grant ||
+      grant.expiresAt <= this.now() ||
+      !matchesTask(grant, task, requestId)
+    ) {
+      return undefined;
+    }
+
+    return markVerified(grant);
+  }
+}

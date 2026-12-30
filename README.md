@@ -2,10 +2,17 @@
 
 Independent development repository for the AINUN CORE intelligence, governance, and orchestration engine.
 
+## Authority model
+
+- The human Founder is the highest authority and retains final approval for critical actions.
+- AINUN is the CEO agent: it coordinates work and assigns agents within delegated permissions.
+- Subordinate agents operate only within their assigned scopes.
+- FABER Authority retains the decision authority for Living World / World State.
+- No role can grant itself additional permissions.
+
 ## Development principles
 
 - FREE-FIRST / ZERO CAPITAL.
-- Human CEO retains final authority.
 - Build and verify independently before any RENAISSANCE integration.
 - Reference repositories remain read-only.
 - Feature work happens on dedicated branches; do not develop directly on `main`.
@@ -19,4 +26,4 @@ Independent development repository for the AINUN CORE intelligence, governance, 
 - Modular monolith
 - Node.js built-in test runner
 
-This repository is bootstrapped only. Runtime implementation and provider activation are not yet included.
+Provider activation, persistent approval storage, and production identity verification are not included in this MVP checkpoint.

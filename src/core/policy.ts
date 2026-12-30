@@ -1,10 +1,11 @@
 import type { ApprovalGrant, PolicyDecision, TaskRequest } from "./contracts.ts";
+import { isVerifiedApproval } from "./approval.ts";
 
 const validText = (value: string): boolean => value.trim().length > 0;
 
 /**
- * Elevated and critical actions require an exact, unexpired Founder approval.
- * AINUN as CEO may coordinate work but cannot approve its own privileged actions.
+ * Elevated and critical actions require a grant consumed by ApprovalService.
+ * A plain object claiming approverRole="founder" is not trusted.
  */
 export function evaluateTaskPolicy(
   request: TaskRequest,
@@ -29,6 +30,7 @@ export function evaluateTaskPolicy(
   }
 
   if (
+    !isVerifiedApproval(approval) ||
     approval.status !== "approved" ||
     approval.approverRole !== "founder" ||
     !validText(approval.approvedBy) ||
