@@ -14,6 +14,7 @@ on:
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-orchestrator-tool-integration
       - feat/ainun-cp14-tool-failure-containment
+      - feat/ainun-cp15-agent-runtime-registry
   pull_request:
     branches:
       - main
@@ -27,6 +28,7 @@ on:
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-orchestrator-tool-integration
       - feat/ainun-cp14-tool-failure-containment
+      - feat/ainun-cp15-agent-runtime-registry
   workflow_dispatch:
 
 permissions:
