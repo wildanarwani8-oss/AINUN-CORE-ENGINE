@@ -12,7 +12,10 @@ export type PrincipalAuthorizationDecision =
  * copied from an untrusted request body. This service does not authenticate.
  */
 export class PrincipalAuthorizationService {
-  constructor(private readonly principals: Pick<PrincipalStore, "get">) {}
+  private readonly principals: Pick<PrincipalStore, "get">;
+  constructor(principals: Pick<PrincipalStore, "get">) {
+    this.principals = principals;
+  }
 
   async authorizeSubject(
     trustedSubject: string,
