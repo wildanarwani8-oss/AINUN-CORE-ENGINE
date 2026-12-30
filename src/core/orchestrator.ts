@@ -3,6 +3,7 @@ import type { ApprovalGrant, RunStatus, TaskRequest } from "./contracts.ts";
 import type { AuthorizationRequest, Principal } from "./identity.ts";
 import { authorize } from "./authorization.ts";
 import type { PrincipalAuthorizationService } from "./principal-authorization.ts";
+import { getVerifiedSubject, type VerifiedIdentityContext } from "./trusted-identity-adapter.ts";
 import { evaluateTaskPolicy } from "./policy.ts";
 import type { AgentInvocation, AgentRuntime, AgentRuntimeResult } from "./runtime.ts";
 
@@ -62,7 +63,7 @@ export interface OrchestrationAuditSink {
   listEvents(runId?: string): Promise<readonly OrchestrationAuditEvent[]>;
 }
 export type OrchestrationRequest = {
-  task: TaskRequest; principal?: Principal; trustedSubject?: string; authorization: AuthorizationRequest;
+  task: TaskRequest; principal?: Principal; verifiedIdentity?: VerifiedIdentityContext; authorization: AuthorizationRequest;
   requestId: string; objective: string; input: Readonly<Record<string, unknown>>; approvalId?: string;
 };
 export class OrchestrationError extends Error {
@@ -95,11 +96,12 @@ export class Orchestrator {
   }
   async execute(request: OrchestrationRequest): Promise<RunRecord> {
     const { task, principal, authorization, requestId, objective, input } = request;
-    const trustedMode = typeof request.trustedSubject === "string";
+    const trustedSubject = request.verifiedIdentity ? getVerifiedSubject(request.verifiedIdentity) : null;
+    const trustedMode = trustedSubject !== null;
     if (!validText(requestId) || !validText(objective) || !validText(this.runtime.agentId) ||
       !validText(task.taskId) || !validText(task.idempotencyKey) ||
       (trustedMode
-        ? Boolean(principal) || !this.principalAuthorization || request.trustedSubject !== task.actor.id
+        ? Boolean(principal) || !this.principalAuthorization || trustedSubject !== task.actor.id || !request.verifiedIdentity
         : !principal || principal.subject !== task.actor.id || principal.kind !== task.actor.kind)) {
       throw new OrchestrationError("invalid_or_unverified_actor");
     }
@@ -107,7 +109,7 @@ export class Orchestrator {
     // Otherwise a caller who knows an idempotency key could retrieve a prior run result
     // without proving that the principal is still active and authorized.
     const authorizationDecision = trustedMode
-      ? await this.principalAuthorization!.authorizeSubject(request.trustedSubject!, authorization)
+      ? await this.principalAuthorization!.authorizeSubject(trustedSubject!, authorization)
       : authorize(principal!, authorization);
     if (!authorizationDecision.allowed) {
       await this.recordEvent(request, "request.denied", { reason: `authorization_${authorizationDecision.reason}` });
