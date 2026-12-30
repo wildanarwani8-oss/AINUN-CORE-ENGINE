@@ -196,7 +196,7 @@ test("CP-16 denies unknown trusted subjects before runtime execution", async () 
     undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
   );
   await assert.rejects(
-    orchestrator.execute(trustedRequest(lowRiskTask("cp16-unknown-idem"), "unknown-subject")),
+    orchestrator.execute(trustedRequest({ ...lowRiskTask("cp16-unknown-idem"), actor: { id: "unknown-subject", kind: "agent" } }, "unknown-subject")),
     (error: unknown) => error instanceof OrchestrationError && error.code === "authorization_principal_not_found"
   );
   assert.equal(calls, 0);
