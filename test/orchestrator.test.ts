@@ -5,6 +5,7 @@ import { ApprovalService } from "../src/core/approval.ts";
 import type { AgentInvocation, AgentRuntime, AgentRuntimeResult } from "../src/core/runtime.ts";
 import type { Principal } from "../src/core/identity.ts";
 import type { TaskRequest } from "../src/core/contracts.ts";
+import { AgentRuntimeRegistry } from "../src/core/runtime-registry.ts";
 
 const founder: Principal = {
   subject: "founder-001", kind: "human", roles: ["founder"],
@@ -150,4 +151,58 @@ test("run store rejects illegal lifecycle transitions", async () => {
     agentId: "plato", status: "accepted", createdAt: 1, updatedAt: 1
   });
   await assert.rejects(store.transition("run-001", "succeeded"), /invalid_run_transition/);
+});
+
+
+test("registry selects the explicitly requested living-agent runtime", async () => {
+  const registry = new AgentRuntimeRegistry();
+  const calls: string[] = [];
+  const robert: AgentRuntime = {
+    agentId: "robert",
+    async execute(invocation) {
+      calls.push(invocation.agentId);
+      return { output: { selected: invocation.agentId }, metadata: { runtimeId: "robert-test" } };
+    }
+  };
+  registry.register(robert);
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => ({ output: "wrong fallback" })),
+    undefined, undefined, undefined, undefined, undefined, registry
+  );
+  const run = await orchestrator.execute({
+    ...request(lowRiskTask("cp16-robert-idem")),
+    agentId: "robert"
+  });
+  assert.equal(run.status, "succeeded");
+  assert.equal(run.agentId, "robert");
+  assert.deepEqual(run.result?.output, { selected: "robert" });
+  assert.deepEqual(calls, ["robert"]);
+});
+
+test("registry-backed orchestration rejects an agent without a registered runtime", async () => {
+  const registry = new AgentRuntimeRegistry();
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => ({ output: "wrong fallback" })),
+    undefined, undefined, undefined, undefined, undefined, registry
+  );
+  await assert.rejects(
+    orchestrator.execute({
+      ...request(lowRiskTask("cp16-unregistered-idem")),
+      agentId: "angel"
+    }),
+    (error: unknown) => error instanceof OrchestrationError &&
+      error.code === "agent_runtime_not_registered"
+  );
+});
+
+test("legacy fixed-runtime orchestration rejects a mismatched requested identity", async () => {
+  const orchestrator = new Orchestrator(fakeRuntime(async () => ({ output: "should not run" })));
+  await assert.rejects(
+    orchestrator.execute({
+      ...request(lowRiskTask("cp16-mismatch-idem")),
+      agentId: "robert"
+    }),
+    (error: unknown) => error instanceof OrchestrationError &&
+      error.code === "agent_runtime_not_registered"
+  );
 });
