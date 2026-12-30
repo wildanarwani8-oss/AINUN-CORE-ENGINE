@@ -168,3 +168,58 @@ test("workflow rejects malformed capability declarations before execution", asyn
   );
   assert.equal(calls, 0);
 });
+
+
+test("workflow passes explicitly bound dependency output into the next agent input", async () => {
+  const received: unknown[] = [];
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) {
+      if (value.task.taskId === "research") {
+        return { ...run("research"), result: { output: { findings: ["source-a", "source-b"], ignored: "not forwarded" } } };
+      }
+      received.push(value.input);
+      return run("review");
+    }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-result-handoff",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], inputFrom: [
+        { stepId: "research", outputKey: "findings", inputKey: "researchFindings" }
+      ], request: request("review") }
+    ]
+  });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(received, [{ researchFindings: ["source-a", "source-b"] }]);
+});
+
+test("workflow rejects output bindings that are not declared dependencies", async () => {
+  const coordinator = new AgentWorkflowCoordinator({ async execute(value) { return run(value.task.taskId); } });
+  await assert.rejects(coordinator.execute({
+    workflowId: "wf-invalid-handoff",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", inputFrom: [{ stepId: "research", outputKey: "findings", inputKey: "findings" }], request: request("review") }
+    ]
+  }), (error: unknown) => error instanceof WorkflowPlanError && error.code === "invalid_workflow");
+});
+
+test("workflow refuses to overwrite caller-provided input with dependency output", async () => {
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({ async execute(value) {
+    calls += 1;
+    if (value.task.taskId === "research") return { ...run("research"), result: { output: { findings: "safe" } } };
+    return run("review");
+  }});
+  const result = await coordinator.execute({
+    workflowId: "wf-handoff-conflict",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], inputFrom: [{ stepId: "research", outputKey: "findings", inputKey: "context" }],
+        request: { ...request("review"), input: { context: "caller-value" } } }
+    ]
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.steps[1].status, "failed");
+});
