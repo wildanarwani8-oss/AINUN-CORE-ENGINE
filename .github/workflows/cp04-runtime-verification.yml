@@ -13,6 +13,7 @@ on:
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-tool-execution-audit
+      - feat/ainun-cp14-persistent-principal-store
   pull_request:
     branches:
       - main
@@ -25,6 +26,7 @@ on:
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-tool-execution-audit
+      - feat/ainun-cp14-persistent-principal-store
   workflow_dispatch:
 
 permissions:
