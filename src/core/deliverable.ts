@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import type { AgentCollaborationResult } from "./collaboration.ts";
 import type { FounderReviewRecord, FounderReviewService } from "./review.ts";
 import type { WorkflowOutputEntry } from "./workflow.ts";
