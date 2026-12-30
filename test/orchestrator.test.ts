@@ -151,3 +151,87 @@ test("run store rejects illegal lifecycle transitions", async () => {
   });
   await assert.rejects(store.transition("run-001", "succeeded"), /invalid_run_transition/);
 });
+
+
+import { PrincipalAuthorizationService } from "../src/core/principal-authorization.ts";
+
+function trustedRequest(task: TaskRequest, trustedSubject = ceo.subject) {
+  return {
+    task,
+    trustedSubject,
+    authorization: {
+      permission: "agent:assign",
+      resource: {
+        ownerType: "platform" as const,
+        ownerId: "ainun-platform",
+        moduleId: "research",
+        sensitivity: "normal" as const
+      }
+    },
+    requestId: "cp16-trusted-request-001",
+    objective: "Execute through persistent trusted identity",
+    input: { scope: "assigned" }
+  };
+}
+
+test("CP-16 orchestrator resolves and authorizes principal from trusted storage", async () => {
+  let calls = 0;
+  const principalAuthorization = new PrincipalAuthorizationService({
+    async get(subject) { return subject === ceo.subject ? ceo : undefined; }
+  });
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => { calls += 1; return { output: "authorized" }; }),
+    undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
+  );
+  const run = await orchestrator.execute(trustedRequest(lowRiskTask("cp16-trusted-idem")));
+  assert.equal(run.status, "succeeded");
+  assert.equal(calls, 1);
+});
+
+test("CP-16 denies unknown trusted subjects before runtime execution", async () => {
+  let calls = 0;
+  const principalAuthorization = new PrincipalAuthorizationService({ async get() { return undefined; } });
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => { calls += 1; return { output: "must not execute" }; }),
+    undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
+  );
+  await assert.rejects(
+    orchestrator.execute(trustedRequest({ ...lowRiskTask("cp16-unknown-idem"), actor: { id: "unknown-subject", kind: "agent" } }, "unknown-subject")),
+    (error: unknown) => error instanceof OrchestrationError && error.code === "authorization_principal_not_found"
+  );
+  assert.equal(calls, 0);
+});
+
+test("CP-16 trusted CEO identity cannot claim Founder-only permissions", async () => {
+  let calls = 0;
+  const principalAuthorization = new PrincipalAuthorizationService({
+    async get(subject) { return subject === ceo.subject ? ceo : undefined; }
+  });
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => { calls += 1; return { output: "must not execute" }; }),
+    undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
+  );
+  const req = trustedRequest(lowRiskTask("cp16-ceo-denied"));
+  req.authorization.permission = "repository:write";
+  await assert.rejects(
+    orchestrator.execute(req),
+    (error: unknown) => error instanceof OrchestrationError && error.code === "authorization_founder_authority_required"
+  );
+  assert.equal(calls, 0);
+});
+
+test("CP-16 rejects a task actor that differs from the trusted subject", async () => {
+  let calls = 0;
+  const principalAuthorization = new PrincipalAuthorizationService({
+    async get(subject) { return subject === ceo.subject ? ceo : undefined; }
+  });
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => { calls += 1; return { output: "must not execute" }; }),
+    undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
+  );
+  await assert.rejects(
+    orchestrator.execute(trustedRequest({ ...lowRiskTask("cp16-subject-mismatch"), actor: { id: founder.subject, kind: "human" } })),
+    (error: unknown) => error instanceof OrchestrationError && error.code === "invalid_or_unverified_actor"
+  );
+  assert.equal(calls, 0);
+});
