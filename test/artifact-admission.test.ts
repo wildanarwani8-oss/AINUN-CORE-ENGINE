@@ -55,7 +55,7 @@ test("admits only an exact canonical handoff with matching approved Founder revi
 
 test("rejects an artifact that does not match the canonical local handoff", async () => {
   const changed = structuredClone(payload);
-  changed.outputs[0].output.script = "tampered";
+  changed.outputs = changed.outputs.map((entry, index) => index === 0\n    ? { ...entry, output: { ...entry.output, script: "tampered" } }\n    : entry);
   const service = new ArtifactAdmissionService(
     { read: async () => changed },
     { get: async () => ({ ...review }) },
