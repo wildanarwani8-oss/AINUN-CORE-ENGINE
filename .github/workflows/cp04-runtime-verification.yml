@@ -1,4 +1,4 @@
-# CP-23 verification covers validated outputs and deterministic workflow aggregation.
+# CP-25 verification covers Founder review, immutable result binding, and durable approval decisions.
 name: AINUN CORE Runtime Verification
 
 on:
@@ -25,6 +25,9 @@ on:
       - feat/ainun-cp22-workflow-result-coordination
       - feat/ainun-cp23-output-validation-aggregation
       - feat/ainun-cp24-agent-collaboration-pipeline
+      - feat/ainun-cp25-founder-review-approval
+      - feat/ainun-cp24-agent-collaboration-pipeline
+      - feat/ainun-cp25-founder-review-approval
   pull_request:
     branches:
       - main
