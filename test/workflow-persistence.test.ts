@@ -193,3 +193,20 @@ test("resume releases a blocked dependent step after its interrupted dependency 
   workflows.close();
   temp.cleanup();
 });
+
+test("idempotency collision with a different task is never reconciled as this step", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  await runs.create({ ...record("succeeded"), taskId: "different-task" });
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute() { calls += 1; throw new Error("must-not-run-on-conflict"); }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-idem-collision", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 0);
+  assert.equal(result.status, "failed");
+  assert.equal(result.steps[0].status, "failed");
+  workflows.close();
+  temp.cleanup();
+});
