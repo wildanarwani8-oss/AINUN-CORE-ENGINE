@@ -1,5 +1,5 @@
 import type { OrchestrationRequest, RunRecord, RunStore } from "./orchestrator.ts";
-import type { SqliteWorkflowStore, StoredWorkflowStep } from "./sqlite-workflow-store.ts";
+import type { SqliteWorkflowStore } from "./sqlite-workflow-store.ts";
 
 export type AgentWorkflowStep = {
   stepId: string;
@@ -137,6 +137,11 @@ export class AgentWorkflowCoordinator {
       let prior = persisted.runId
         ? await this.runStore.get(persisted.runId)
         : await this.runStore.findByIdempotencyKey(step.request.task.idempotencyKey);
+      if (persisted.runId && !prior) {
+        if (persisted.status === "running") this.workflowStore.updateStep(plan.workflowId, step.stepId, "interrupted", persisted.runId);
+        results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: persisted.runId });
+        continue;
+      }
       if (prior) {
         if (persisted.status === "pending" || persisted.status === "interrupted") {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", prior.runId, prior.agentId);
