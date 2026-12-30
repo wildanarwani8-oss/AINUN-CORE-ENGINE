@@ -19,6 +19,7 @@ on:
       - feat/ainun-cp16-runtime-registry-orchestrator
       - feat/ainun-cp17-agent-workflow-coordination
       - feat/ainun-cp18-persistent-workflow-store
+      - feat/ainun-cp19-capability-task-routing
   pull_request:
     branches:
       - main
@@ -35,6 +36,7 @@ on:
       - feat/ainun-cp15-agent-runtime-registry
       - feat/ainun-cp16-runtime-registry-orchestrator
       - feat/ainun-cp17-agent-workflow-coordination
+      - feat/ainun-cp18-persistent-workflow-store
   workflow_dispatch:
 
 permissions:
