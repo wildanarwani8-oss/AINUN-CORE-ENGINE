@@ -20,11 +20,80 @@ export type WorkflowStepResult =
   | { stepId: string; status: "blocked"; blockedBy: readonly string[] }
   | { stepId: string; status: "interrupted"; runId?: string };
 
+export type WorkflowOutputEntry = {
+  stepId: string;
+  runId: string;
+  agentId: string;
+  output: Readonly<Record<string, unknown>>;
+};
+
 export type AgentWorkflowResult = {
   workflowId: string;
   status: "succeeded" | "failed" | "partial" | "interrupted";
   steps: readonly WorkflowStepResult[];
+  aggregate: {
+    successfulStepCount: number;
+    outputs: readonly WorkflowOutputEntry[];
+  };
 };
+
+export class WorkflowOutputError extends Error {
+  constructor() {
+    super("invalid_workflow_output");
+    this.name = "WorkflowOutputError";
+  }
+}
+
+/** Accept only bounded, plain JSON objects so handoffs and aggregate output are deterministic. */
+function validateWorkflowOutput(value: unknown): Readonly<Record<string, unknown>> {
+  const seen = new Set<object>();
+  let nodes = 0;
+  const visit = (item: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > 10000 || depth > 16) throw new WorkflowOutputError();
+    if (item === null || typeof item === "string" || typeof item === "boolean") return;
+    if (typeof item === "number") {
+      if (!Number.isFinite(item)) throw new WorkflowOutputError();
+      return;
+    }
+    if (typeof item !== "object") throw new WorkflowOutputError();
+    if (seen.has(item)) throw new WorkflowOutputError();
+    seen.add(item);
+    if (Array.isArray(item)) {
+      for (const entry of item) visit(entry, depth + 1);
+      seen.delete(item);
+      return;
+    }
+    const prototype = Object.getPrototypeOf(item);
+    if (prototype !== Object.prototype && prototype !== null) throw new WorkflowOutputError();
+    for (const key of Object.keys(item)) {
+      if (["__proto__", "prototype", "constructor"].includes(key)) throw new WorkflowOutputError();
+      const descriptor = Object.getOwnPropertyDescriptor(item, key);
+      if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) throw new WorkflowOutputError();
+      visit(descriptor.value, depth + 1);
+    }
+    seen.delete(item);
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkflowOutputError();
+  visit(value, 0);
+  let serialized: string;
+  try { serialized = JSON.stringify(value); } catch { throw new WorkflowOutputError(); }
+  if (Buffer.byteLength(serialized, "utf8") > 65536) throw new WorkflowOutputError();
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function aggregateWorkflowOutputs(steps: readonly WorkflowStepResult[]): {
+  successfulStepCount: number;
+  outputs: readonly WorkflowOutputEntry[];
+} {
+  const outputs: WorkflowOutputEntry[] = [];
+  for (const step of steps) {
+    if (step.status !== "succeeded") continue;
+    const output = validateWorkflowOutput(step.run.result?.output);
+    outputs.push({ stepId: step.stepId, runId: step.run.runId, agentId: step.run.agentId, output });
+  }
+  return { successfulStepCount: outputs.length, outputs };
+}
 
 export interface WorkflowExecutor {
   execute(request: OrchestrationRequest): Promise<RunRecord>;
@@ -114,11 +183,11 @@ export class AgentWorkflowCoordinator {
       if (Object.prototype.hasOwnProperty.call(input, binding.inputKey)) throw new Error("workflow_input_binding_conflict");
       const dependency = results.get(binding.stepId);
       if (!dependency || dependency.status !== "succeeded") throw new Error("workflow_input_source_unavailable");
-      const output = dependency.run.result?.output;
-      if (!output || typeof output !== "object" || Array.isArray(output) || !Object.prototype.hasOwnProperty.call(output, binding.outputKey)) {
+      const output = validateWorkflowOutput(dependency.run.result?.output);
+      if (!Object.prototype.hasOwnProperty.call(output, binding.outputKey)) {
         throw new Error("workflow_output_binding_unavailable");
       }
-      const value = (output as Record<string, unknown>)[binding.outputKey];
+      const value = output[binding.outputKey];
       if (value === undefined) throw new Error("workflow_output_binding_unavailable");
       input[binding.inputKey] = value;
     }
@@ -294,13 +363,19 @@ export class AgentWorkflowCoordinator {
 
     const stepResults = plan.steps.map(step => results.get(step.stepId) ??
       ({ stepId: step.stepId, status: "interrupted" } as const));
-    const interrupted = stepResults.some(result => result.status === "interrupted");
-    const succeeded = stepResults.filter(result => result.status === "succeeded").length;
-    const failedOrBlocked = stepResults.filter(result => result.status === "failed" || result.status === "blocked").length;
+    const validatedSteps = stepResults.map(result => {
+      if (result.status !== "succeeded") return result;
+      try { validateWorkflowOutput(result.run.result?.output); return result; }
+      catch { return { stepId: result.stepId, status: "failed", code: "invalid_output" } as const; }
+    });
+    const interrupted = validatedSteps.some(result => result.status === "interrupted");
+    const succeeded = validatedSteps.filter(result => result.status === "succeeded").length;
+    const failedOrBlocked = validatedSteps.filter(result => result.status === "failed" || result.status === "blocked").length;
     const status = interrupted ? "interrupted" :
       failedOrBlocked === 0 ? "succeeded" : succeeded === 0 ? "failed" : "partial";
+    const aggregate = aggregateWorkflowOutputs(validatedSteps);
     this.workflowStore.finish(plan.workflowId, status);
-    return { workflowId: plan.workflowId, status, steps: stepResults };
+    return { workflowId: plan.workflowId, status, steps: validatedSteps, aggregate };
   }
 
   private async executeVolatile(plan: AgentWorkflowPlan, ordered: readonly AgentWorkflowStep[]): Promise<AgentWorkflowResult> {
@@ -324,11 +399,17 @@ export class AgentWorkflowCoordinator {
       }
     }
     const stepResults = plan.steps.map(step => results.get(step.stepId)!);
-    const interrupted = stepResults.some(result => result.status === "interrupted");
-    const succeeded = stepResults.filter(result => result.status === "succeeded").length;
-    const failedOrBlocked = stepResults.filter(result => result.status === "failed" || result.status === "blocked").length;
+    const validatedSteps = stepResults.map(result => {
+      if (result.status !== "succeeded") return result;
+      try { validateWorkflowOutput(result.run.result?.output); return result; }
+      catch { return { stepId: result.stepId, status: "failed", code: "invalid_output" } as const; }
+    });
+    const interrupted = validatedSteps.some(result => result.status === "interrupted");
+    const succeeded = validatedSteps.filter(result => result.status === "succeeded").length;
+    const failedOrBlocked = validatedSteps.filter(result => result.status === "failed" || result.status === "blocked").length;
     const status = interrupted ? "interrupted" :
       failedOrBlocked === 0 ? "succeeded" : succeeded === 0 ? "failed" : "partial";
-    return { workflowId: plan.workflowId, status, steps: stepResults };
+    const aggregate = aggregateWorkflowOutputs(validatedSteps);
+    return { workflowId: plan.workflowId, status, steps: validatedSteps, aggregate };
   }
 }
