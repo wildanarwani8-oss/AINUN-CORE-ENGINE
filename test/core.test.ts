@@ -20,14 +20,19 @@ const forgedApproval: ApprovalGrant = {
 };
 
 test("denies elevated action without Founder approval", () => {
-  assert.deepEqual(evaluateTaskPolicy(base, undefined, 1_000), {
+  assert.deepEqual(evaluateTaskPolicy(base), {
     allowed: false, reason: "approval_required"
   });
 });
 test("rejects a client-shaped approval object without a trusted verification marker", () => {
-  assert.deepEqual(evaluateTaskPolicy(base, forgedApproval, 1_000), {
-    allowed: false, reason: "approval_mismatch"
-  });
+  assert.deepEqual(evaluateTaskPolicy(base, forgedApproval, {
+    requestId: "request-001", now: 1_000
+  }), { allowed: false, reason: "approval_mismatch" });
+});
+test("requires request ID to match the server request envelope", () => {
+  assert.deepEqual(evaluateTaskPolicy(base, forgedApproval, {
+    requestId: "different-request", now: 1_000
+  }), { allowed: false, reason: "approval_mismatch" });
 });
 test("allows low-risk task under baseline policy", () => {
   assert.deepEqual(evaluateTaskPolicy({ ...base, risk: "low" }), {

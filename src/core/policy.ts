@@ -3,6 +3,12 @@ import { isVerifiedApproval } from "./approval.ts";
 
 const validText = (value: string): boolean => value.trim().length > 0;
 
+export type PolicyEvaluationContext = {
+  /** Must come from the server-side request envelope, never client approval data. */
+  requestId: string;
+  now?: number;
+};
+
 /**
  * Elevated and critical actions require a grant consumed by ApprovalService.
  * A plain object claiming approverRole="founder" is not trusted.
@@ -10,7 +16,7 @@ const validText = (value: string): boolean => value.trim().length > 0;
 export function evaluateTaskPolicy(
   request: TaskRequest,
   approval?: ApprovalGrant,
-  now = Date.now()
+  context?: PolicyEvaluationContext
 ): PolicyDecision {
   if (
     !validText(request.taskId) ||
@@ -30,6 +36,8 @@ export function evaluateTaskPolicy(
   }
 
   if (
+    !context ||
+    !validText(context.requestId) ||
     !isVerifiedApproval(approval) ||
     approval.status !== "approved" ||
     approval.approverRole !== "founder" ||
@@ -38,12 +46,12 @@ export function evaluateTaskPolicy(
     approval.taskId !== request.taskId ||
     approval.action !== request.action ||
     approval.resource !== request.resource ||
-    !validText(approval.requestId)
+    approval.requestId !== context.requestId
   ) {
     return { allowed: false, reason: "approval_mismatch" };
   }
 
-  if (approval.expiresAt <= now) {
+  if (approval.expiresAt <= (context.now ?? Date.now())) {
     return { allowed: false, reason: "approval_expired" };
   }
   return { allowed: true, reason: "valid_founder_approval" };
