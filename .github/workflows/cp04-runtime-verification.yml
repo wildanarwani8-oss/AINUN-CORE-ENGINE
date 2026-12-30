@@ -1,4 +1,4 @@
-# CP-17 verification covers dependency-aware agent workflow coordination.
+# CP-23 verification covers validated outputs and deterministic workflow aggregation.
 name: AINUN CORE Runtime Verification
 
 on:
