@@ -8,12 +8,15 @@ on:
       - feat/ainun-cp06-contract-github-integration
       - feat/ainun-cp07-persistent-run-storage
       - feat/ainun-cp08-approval-audit-integration
+      - feat/ainun-cp09-orchestration-audit
   pull_request:
     branches:
       - main
       - feat/ainun-cp05-orchestrator-runtime
       - feat/ainun-cp06-contract-github-integration
       - feat/ainun-cp07-persistent-run-storage
+      - feat/ainun-cp08-approval-audit-integration
+      - feat/ainun-cp09-orchestration-audit
   workflow_dispatch:
 
 permissions:
