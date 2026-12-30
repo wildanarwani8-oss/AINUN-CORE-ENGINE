@@ -136,18 +136,18 @@ export class Orchestrator {
     const invocation: AgentInvocation = {
       taskId: task.taskId, runId: run.runId, requestId, agentId: this.runtime.agentId, objective, input
     };
+    let result: AgentRuntimeResult;
     try {
-      const result = await this.runtime.execute(invocation);
-      const completed = await this.store.transition(run.runId, "succeeded", { result });
-      await this.recordEvent(request, "run.succeeded", { runId: run.runId });
-      return completed;
-    } catch (error) {
-      if (error instanceof OrchestrationError) throw error;
+      result = await this.runtime.execute(invocation);
+    } catch {
       const failed = await this.store.transition(run.runId, "failed", {
         failure: { code: "runtime_execution_failed", message: "Agent runtime execution failed." }
       });
       await this.recordEvent(request, "run.failed", { runId: run.runId, reason: "runtime_execution_failed" });
       return failed;
     }
+    const completed = await this.store.transition(run.runId, "succeeded", { result });
+    await this.recordEvent(request, "run.succeeded", { runId: run.runId });
+    return completed;
   }
 }
