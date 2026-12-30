@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ApprovalGrant, RunStatus, TaskRequest } from "./contracts.ts";
 import type { AuthorizationRequest, Principal } from "./identity.ts";
 import { authorize } from "./authorization.ts";
+import type { PrincipalAuthorizationService } from "./principal-authorization.ts";
 import { evaluateTaskPolicy } from "./policy.ts";
 import type { AgentInvocation, AgentRuntime, AgentRuntimeResult } from "./runtime.ts";
 
@@ -61,7 +62,7 @@ export interface OrchestrationAuditSink {
   listEvents(runId?: string): Promise<readonly OrchestrationAuditEvent[]>;
 }
 export type OrchestrationRequest = {
-  task: TaskRequest; principal: Principal; authorization: AuthorizationRequest;
+  task: TaskRequest; principal?: Principal; trustedSubject?: string; authorization: AuthorizationRequest;
   requestId: string; objective: string; input: Readonly<Record<string, unknown>>; approvalId?: string;
 };
 export class OrchestrationError extends Error {
@@ -76,9 +77,12 @@ export class Orchestrator {
   private readonly store: RunStore;
   private readonly now: () => number;
   private readonly audit?: OrchestrationAuditSink;
+  private readonly principalAuthorization?: PrincipalAuthorizationService;
   constructor(runtime: AgentRuntime, approvals?: ApprovalConsumer, store: RunStore = new InMemoryRunStore(),
-    now: () => number = Date.now, audit?: OrchestrationAuditSink) {
+    now: () => number = Date.now, audit?: OrchestrationAuditSink,
+    principalAuthorization?: PrincipalAuthorizationService) {
     this.runtime = runtime; this.approvals = approvals; this.store = store; this.now = now; this.audit = audit;
+    this.principalAuthorization = principalAuthorization;
   }
   private async recordEvent(request: OrchestrationRequest, eventType: OrchestrationAuditEvent["eventType"],
     details: { runId?: string; reason?: string } = {}): Promise<void> {
@@ -91,9 +95,12 @@ export class Orchestrator {
   }
   async execute(request: OrchestrationRequest): Promise<RunRecord> {
     const { task, principal, authorization, requestId, objective, input } = request;
+    const trustedMode = typeof request.trustedSubject === "string";
     if (!validText(requestId) || !validText(objective) || !validText(this.runtime.agentId) ||
       !validText(task.taskId) || !validText(task.idempotencyKey) ||
-      principal.subject !== task.actor.id || principal.kind !== task.actor.kind) {
+      (trustedMode
+        ? Boolean(principal) || !this.principalAuthorization || request.trustedSubject !== task.actor.id
+        : !principal || principal.subject !== task.actor.id || principal.kind !== task.actor.kind)) {
       throw new OrchestrationError("invalid_or_unverified_actor");
     }
     const existing = await this.store.findByIdempotencyKey(task.idempotencyKey);
@@ -104,7 +111,9 @@ export class Orchestrator {
       }
       return existing;
     }
-    const authorizationDecision = authorize(principal, authorization);
+    const authorizationDecision = trustedMode
+      ? await this.principalAuthorization!.authorizeSubject(request.trustedSubject!, authorization)
+      : authorize(principal!, authorization);
     if (!authorizationDecision.allowed) {
       await this.recordEvent(request, "request.denied", { reason: `authorization_${authorizationDecision.reason}` });
       throw new OrchestrationError(`authorization_${authorizationDecision.reason}`);
