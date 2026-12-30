@@ -1,3 +1,4 @@
+# CP-16 verification includes registry-backed Orchestrator selection.
 name: AINUN CORE Runtime Verification
 
 on:
