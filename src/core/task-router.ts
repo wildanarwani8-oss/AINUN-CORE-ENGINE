@@ -36,6 +36,9 @@ export class AgentTaskRouter {
       if (error instanceof Error && error.message === "agent_runtime_capability_ambiguous") {
         throw new AgentRoutingError("agent_runtime_capability_ambiguous");
       }
+      if (error instanceof Error && error.message === "agent_runtime_capability_unavailable") {
+        throw new AgentRoutingError("agent_runtime_capability_unavailable");
+      }
       if (error instanceof Error && error.message === "invalid_agent_runtime_capability") {
         throw new AgentRoutingError("agent_runtime_capability_unavailable");
       }
