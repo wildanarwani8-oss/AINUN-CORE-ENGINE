@@ -103,6 +103,16 @@ export class Orchestrator {
         : !principal || principal.subject !== task.actor.id || principal.kind !== task.actor.kind)) {
       throw new OrchestrationError("invalid_or_unverified_actor");
     }
+    // Authenticate and authorize every request before returning an idempotent replay.
+    // Otherwise a caller who knows an idempotency key could retrieve a prior run result
+    // without proving that the principal is still active and authorized.
+    const authorizationDecision = trustedMode
+      ? await this.principalAuthorization!.authorizeSubject(request.trustedSubject!, authorization)
+      : authorize(principal!, authorization);
+    if (!authorizationDecision.allowed) {
+      await this.recordEvent(request, "request.denied", { reason: `authorization_${authorizationDecision.reason}` });
+      throw new OrchestrationError(`authorization_${authorizationDecision.reason}`);
+    }
     const existing = await this.store.findByIdempotencyKey(task.idempotencyKey);
     if (existing) {
       if (existing.taskId !== task.taskId || existing.actorId !== task.actor.id ||
@@ -110,13 +120,6 @@ export class Orchestrator {
         throw new OrchestrationError("idempotency_conflict");
       }
       return existing;
-    }
-    const authorizationDecision = trustedMode
-      ? await this.principalAuthorization!.authorizeSubject(request.trustedSubject!, authorization)
-      : authorize(principal!, authorization);
-    if (!authorizationDecision.allowed) {
-      await this.recordEvent(request, "request.denied", { reason: `authorization_${authorizationDecision.reason}` });
-      throw new OrchestrationError(`authorization_${authorizationDecision.reason}`);
     }
     let approval: ApprovalGrant | undefined;
     if (request.approvalId && this.approvals) approval = await this.approvals.consume(request.approvalId, task, requestId);
