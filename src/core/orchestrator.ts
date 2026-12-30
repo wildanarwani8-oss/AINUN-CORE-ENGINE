@@ -4,8 +4,11 @@ import type { AuthorizationRequest, Principal } from "./identity.ts";
 import { authorize } from "./authorization.ts";
 import { evaluateTaskPolicy } from "./policy.ts";
 import type { AgentInvocation, AgentRuntime, AgentRuntimeResult } from "./runtime.ts";
+import type { ToolExecutionGateway } from "./tool-gateway.ts";
 
-export type RunFailure = { code: "runtime_execution_failed"; message: "Agent runtime execution failed."; };
+export type RunFailure =
+  | { code: "runtime_execution_failed"; message: "Agent runtime execution failed."; }
+  | { code: "tool_execution_failed"; message: "Tool execution failed."; };
 export type RunRecord = {
   runId: string; taskId: string; idempotencyKey: string; actorId: string;
   action: string; resource: string; agentId: string; status: RunStatus;
@@ -62,23 +65,31 @@ export interface OrchestrationAuditSink {
 }
 export type OrchestrationRequest = {
   task: TaskRequest; principal: Principal; authorization: AuthorizationRequest;
-  requestId: string; objective: string; input: Readonly<Record<string, unknown>>; approvalId?: string;
+  requestId: string; objective: string; input: Readonly<Record<string, unknown>>;
+  approvalId?: string;
+  /** When present, execution is routed through the capability-gated tool gateway. */
+  tool?: { toolId: string; input: Readonly<Record<string, unknown>> };
 };
 export class OrchestrationError extends Error {
   readonly code: string;
   constructor(code: string) { super(code); this.name = "OrchestrationError"; this.code = code; }
 }
 
-/** Provider-neutral orchestration with optional durable, awaited audit logging. */
+/**
+ * Provider-neutral orchestration. Tool requests are routed only after identity,
+ * authorization, task policy, and Founder-approval checks have succeeded.
+ */
 export class Orchestrator {
   private readonly runtime: AgentRuntime;
   private readonly approvals?: ApprovalConsumer;
   private readonly store: RunStore;
   private readonly now: () => number;
   private readonly audit?: OrchestrationAuditSink;
+  private readonly toolGateway?: ToolExecutionGateway;
   constructor(runtime: AgentRuntime, approvals?: ApprovalConsumer, store: RunStore = new InMemoryRunStore(),
-    now: () => number = Date.now, audit?: OrchestrationAuditSink) {
-    this.runtime = runtime; this.approvals = approvals; this.store = store; this.now = now; this.audit = audit;
+    now: () => number = Date.now, audit?: OrchestrationAuditSink, toolGateway?: ToolExecutionGateway) {
+    this.runtime = runtime; this.approvals = approvals; this.store = store;
+    this.now = now; this.audit = audit; this.toolGateway = toolGateway;
   }
   private async recordEvent(request: OrchestrationRequest, eventType: OrchestrationAuditEvent["eventType"],
     details: { runId?: string; reason?: string } = {}): Promise<void> {
@@ -96,6 +107,12 @@ export class Orchestrator {
       principal.subject !== task.actor.id || principal.kind !== task.actor.kind) {
       throw new OrchestrationError("invalid_or_unverified_actor");
     }
+    if (request.tool && (!validText(request.tool.toolId) || !request.tool.input ||
+      typeof request.tool.input !== "object" || Array.isArray(request.tool.input))) {
+      throw new OrchestrationError("invalid_tool_request");
+    }
+    if (request.tool && !this.toolGateway) throw new OrchestrationError("tool_gateway_unavailable");
+
     const existing = await this.store.findByIdempotencyKey(task.idempotencyKey);
     if (existing) {
       if (existing.taskId !== task.taskId || existing.actorId !== task.actor.id ||
@@ -133,6 +150,26 @@ export class Orchestrator {
     await this.recordEvent(request, "run.queued", { runId: run.runId });
     await this.store.transition(run.runId, "running");
     await this.recordEvent(request, "run.running", { runId: run.runId });
+
+    if (request.tool) {
+      const toolResult = await this.toolGateway!.execute({
+        agentId: this.runtime.agentId, toolId: request.tool.toolId,
+        action: task.action, resource: task.resource, input: request.tool.input
+      });
+      if (!toolResult.ok) {
+        const failed = await this.store.transition(run.runId, "failed", {
+          failure: { code: "tool_execution_failed", message: "Tool execution failed." }
+        });
+        await this.recordEvent(request, "run.failed", { runId: run.runId, reason: "tool_execution_failed" });
+        return failed;
+      }
+      const completed = await this.store.transition(run.runId, "succeeded", {
+        result: { output: toolResult.output, metadata: { runtimeId: "capability-gated-tool-gateway" } }
+      });
+      await this.recordEvent(request, "run.succeeded", { runId: run.runId });
+      return completed;
+    }
+
     const invocation: AgentInvocation = {
       taskId: task.taskId, runId: run.runId, requestId, agentId: this.runtime.agentId, objective, input
     };
