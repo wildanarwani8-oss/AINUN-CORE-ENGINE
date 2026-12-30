@@ -92,7 +92,14 @@ test("critical resource requires CEO authority", () => {
   );
 });
 
-test("agent can access a module only when explicitly assigned", () => {\n  assert.equal(authorize(agent, {\n    permission: "task:read:assigned",\n    resource: { ownerType: "module", ownerId: "agent-ainun", moduleId: "agent-ainun", sensitivity: "normal" }\n  }).allowed, true);\n});\n\ntest("unknown permission is denied by default", () => {
+test("agent can access a module only when explicitly assigned", () => {
+  assert.equal(authorize(agent, {
+    permission: "task:read:assigned",
+    resource: { ownerType: "module", ownerId: "agent-ainun", moduleId: "agent-ainun", sensitivity: "normal" }
+  }).allowed, true);
+});
+
+test("unknown permission is denied by default", () => {
   assert.deepEqual(authorize(ceo, { permission: "unknown:permission", resource }), {
     allowed: false,
     reason: "permission_denied"
