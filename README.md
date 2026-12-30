@@ -22,7 +22,7 @@ Independent development repository for the AINUN CORE intelligence, governance, 
 - Node.js 26
 - TypeScript
 - Next.js 16.5.1
-- PostgreSQL with Drizzle ORM
+- PostgreSQL with Drizzle ORM (available baseline; no live database provisioning)
 - Modular monolith
 - Node.js built-in test runner
 
@@ -31,7 +31,8 @@ Independent development repository for the AINUN CORE intelligence, governance, 
 - CP-03 — Agent Registry: 21 identities registered.
 - CP-04 — Runtime & Integration Verification: 30 tests passed.
 - CP-05 — Orchestrator Runtime: 43 tests passed.
-- CP-06 — Contract & GitHub Integration: read-only GitHub REST adapter, normalized repository contracts, and safety tests. No write operation or live provider activation.
+- CP-06 — Contract & GitHub Integration: read-only GitHub REST adapter; 48 tests and TypeScript typecheck passed. No write operation or live provider activation.
+- CP-07 — Persistent Task & Run Storage: local SQLite-backed RunStore using Node.js built-in `node:sqlite`; persistence and lifecycle tests added. No cloud database or migration activation.
 
 ## CP-06 integration boundary
 
@@ -39,4 +40,6 @@ The GitHub adapter accepts an injected transport and exposes only repository met
 
 RENAISSANCE remains a read-only reference. Its Founder-only API contracts are not treated as AINUN agent permissions: AINUN's CEO identity cannot impersonate the human Founder or grant itself Founder authority.
 
-Provider activation, persistent approval storage, and production identity verification are not included in this MVP checkpoint.
+## CP-07 persistence boundary
+
+The SQLite RunStore creates only its own `ainun_runs` table and indexes in the caller-supplied local database file. It enforces unique run and idempotency identifiers and validates lifecycle transitions transactionally. It does not provision a cloud database, connect to RENAISSANCE data, or store Founder approvals or audit events.
