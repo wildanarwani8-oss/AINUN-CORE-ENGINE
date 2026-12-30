@@ -182,8 +182,25 @@ export class AgentWorkflowCoordinator {
           results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
         } else results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: run.runId });
       } catch {
-        this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed");
-        results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        // The Orchestrator may have durably created a run before a later audit
+        // or adapter error. Reconcile by idempotency key before deciding failure.
+        const uncertain = await this.runStore.findByIdempotencyKey(step.request.task.idempotencyKey);
+        if (uncertain) {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", uncertain.runId, uncertain.agentId);
+          if (uncertain.status === "succeeded") {
+            this.workflowStore.updateStep(plan.workflowId, step.stepId, "succeeded", uncertain.runId, uncertain.agentId);
+            results.set(step.stepId, { stepId: step.stepId, status: "succeeded", run: uncertain });
+          } else if (uncertain.status === "failed" || uncertain.status === "cancelled") {
+            this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed", uncertain.runId, uncertain.agentId);
+            results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+          } else {
+            this.workflowStore.updateStep(plan.workflowId, step.stepId, "interrupted", uncertain.runId, uncertain.agentId);
+            results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: uncertain.runId });
+          }
+        } else {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed");
+          results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        }
       }
     }
 
