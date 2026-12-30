@@ -70,7 +70,7 @@ test("SQLite transitions are validated and survive reopening", async () => {
     await store.transition("run-cp07-001", "queued");
     await store.transition("run-cp07-001", "running");
     const completed = await store.transition("run-cp07-001", "succeeded", {
-      result: { output: { answer: 42 }, metadata: { source: "test" } }
+      result: { output: { answer: 42 }, metadata: { runtimeId: "test-runtime" } }
     });
     assert.equal(completed.status, "succeeded");
     assert.deepEqual(completed.result?.output, { answer: 42 });
