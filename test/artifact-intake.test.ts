@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { ArtifactIntakeService } from "../src/core/artifact-intake.ts";
 import { InMemoryArtifactIntakeStore, SqliteArtifactIntakeStore } from "../src/core/artifact-intake-store.ts";
 import type { AdmittedArtifact } from "../src/core/artifact-admission.ts";
@@ -143,4 +144,88 @@ test("empty paths are rejected before touching import or audit adapters", async 
   );
   await assert.rejects(service.admitFile("  "), /artifact_intake_invalid_path/);
   assert.equal(importCalled, false);
+});
+
+
+test("in-memory intake audit chain verifies after admissions and replay", async () => {
+  const store = new InMemoryArtifactIntakeStore();
+  const service = new ArtifactIntakeService(
+    { importFile: async () => imported }, { admit: async () => admitted }, store, () => 210
+  );
+  await service.admitFile("/safe/one.json");
+  await service.admitFile("/safe/two.json");
+  const result = await store.verifyAuditChain();
+  assert.equal(result.valid, true);
+  assert.equal(result.eventCount, 2);
+  assert.equal(result.lastHash.length, 64);
+});
+
+test("SQLite audit chain detects event modification and deletion", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "ainun-chain-tamper-"));
+  const path = join(directory, "intake.sqlite");
+  try {
+    const store = new SqliteArtifactIntakeStore(path);
+    await store.recordRejection({ eventId: "event-a", eventType: "artifact.intake.rejected",
+      occurredAt: 10, stage: "integrity_verification", reasonCode: "integrity_verification_failed" });
+    await store.recordRejection({ eventId: "event-b", eventType: "artifact.intake.rejected",
+      occurredAt: 10, stage: "trusted_admission", reasonCode: "trusted_admission_failed" });
+    assert.equal((await store.verifyAuditChain()).valid, true);
+    store.close();
+
+    const tamper = new DatabaseSync(path);
+    tamper.prepare("UPDATE ainun_artifact_intake_audit SET occurred_at=11 WHERE event_id='event-a'").run();
+    tamper.close();
+    const reopened = new SqliteArtifactIntakeStore(path);
+    const modified = await reopened.verifyAuditChain();
+    assert.equal(modified.valid, false);
+    assert.equal(modified.reason, "event_hash_mismatch");
+    reopened.close();
+
+    const remove = new DatabaseSync(path);
+    remove.prepare("DELETE FROM ainun_artifact_intake_audit WHERE event_id='event-a'").run();
+    remove.close();
+    const afterDelete = new SqliteArtifactIntakeStore(path);
+    const deleted = await afterDelete.verifyAuditChain();
+    assert.equal(deleted.valid, false);
+    assert.equal(deleted.reason, "sequence_mismatch");
+    afterDelete.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("CP-31 SQLite audit schema migrates existing events into a deterministic chain", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "ainun-chain-migrate-"));
+  const path = join(directory, "legacy.sqlite");
+  try {
+    const legacy = new DatabaseSync(path);
+    legacy.exec(`
+      CREATE TABLE ainun_artifact_intake_receipts (
+        intake_id TEXT PRIMARY KEY, handoff_id TEXT NOT NULL UNIQUE, review_id TEXT NOT NULL,
+        collaboration_id TEXT NOT NULL, file_digest TEXT NOT NULL UNIQUE,
+        byte_length INTEGER NOT NULL, admitted_at INTEGER NOT NULL
+      );
+      CREATE TABLE ainun_artifact_intake_audit (
+        event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, occurred_at INTEGER NOT NULL,
+        stage TEXT NOT NULL, reason_code TEXT, handoff_id TEXT, review_id TEXT,
+        collaboration_id TEXT, file_digest TEXT, byte_length INTEGER, intake_id TEXT
+      );
+      INSERT INTO ainun_artifact_intake_audit
+        (event_id,event_type,occurred_at,stage,reason_code)
+        VALUES ('legacy-b','artifact.intake.rejected',50,'integrity_verification','integrity_verification_failed');
+      INSERT INTO ainun_artifact_intake_audit
+        (event_id,event_type,occurred_at,stage,reason_code)
+        VALUES ('legacy-a','artifact.intake.rejected',50,'trusted_admission','trusted_admission_failed');
+    `);
+    legacy.close();
+    const migrated = new SqliteArtifactIntakeStore(path);
+    const events = await migrated.listAuditEvents();
+    assert.deepEqual(events.map(event => event.eventId), ["legacy-a", "legacy-b"]);
+    const result = await migrated.verifyAuditChain();
+    assert.equal(result.valid, true);
+    assert.equal(result.eventCount, 2);
+    migrated.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
