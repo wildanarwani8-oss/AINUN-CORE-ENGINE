@@ -36,6 +36,36 @@ export class InMemoryApprovalStore implements ApprovalStore {
   }
 }
 
+export type ApprovalAuditEvent = {
+  eventId: string;
+  eventType: "approval.issued" | "approval.consumed" | "approval.consume_denied";
+  approvalId: string;
+  actorId: string;
+  taskId: string;
+  action: string;
+  resource: string;
+  requestId: string;
+  occurredAt: number;
+  founderId?: string;
+  reason?: "expired" | "binding_mismatch";
+};
+
+export interface ApprovalAuditSink {
+  append(event: ApprovalAuditEvent): Promise<void>;
+}
+
+export class InMemoryApprovalAuditSink implements ApprovalAuditSink {
+  private readonly events: ApprovalAuditEvent[] = [];
+
+  async append(event: ApprovalAuditEvent): Promise<void> {
+    this.events.push(Object.freeze({ ...event }));
+  }
+
+  snapshot(): readonly ApprovalAuditEvent[] {
+    return this.events.map((event) => ({ ...event }));
+  }
+}
+
 export type ApprovalIssueRequest = {
   task: TaskRequest;
   requestId: string;
@@ -74,7 +104,8 @@ export class ApprovalService {
   constructor(
     private readonly verifier: FounderSessionVerifier,
     private readonly store: ApprovalStore = new InMemoryApprovalStore(),
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly audit: ApprovalAuditSink = new InMemoryApprovalAuditSink()
   ) {}
 
   async issue(
@@ -108,6 +139,9 @@ export class ApprovalService {
     }
 
     const requestedTtl = input.ttlMs ?? 5 * 60_000;
+    if (!Number.isFinite(requestedTtl) || !Number.isFinite(this.now())) {
+      throw new Error("invalid_approval_request");
+    }
     const ttl = Math.min(Math.max(requestedTtl, 1_000), 15 * 60_000);
     const expiresAt = this.now() + ttl;
     const grant: ApprovalGrant = {
@@ -124,6 +158,18 @@ export class ApprovalService {
     };
 
     await this.store.put(grant);
+    await this.audit.append({
+      eventId: randomUUID(),
+      eventType: "approval.issued",
+      approvalId: grant.approvalId,
+      founderId: founder.subject,
+      actorId: task.actor.id,
+      taskId: task.taskId,
+      action: task.action,
+      resource: task.resource,
+      requestId,
+      occurredAt: this.now()
+    });
     return { approvalId: grant.approvalId, expiresAt };
   }
 
@@ -139,14 +185,38 @@ export class ApprovalService {
     if (!validText(approvalId) || !validText(requestId)) return undefined;
 
     const grant = await this.store.consume(approvalId);
-    if (
-      !grant ||
-      grant.expiresAt <= this.now() ||
-      !matchesTask(grant, task, requestId)
-    ) {
+    if (!grant) return undefined;
+
+    const expired = grant.expiresAt <= this.now();
+    const bindingMatches = matchesTask(grant, task, requestId);
+    if (expired || !bindingMatches) {
+      await this.audit.append({
+        eventId: randomUUID(),
+        eventType: "approval.consume_denied",
+        approvalId,
+        actorId: task.actor.id,
+        taskId: task.taskId,
+        action: task.action,
+        resource: task.resource,
+        requestId,
+        occurredAt: this.now(),
+        reason: expired ? "expired" : "binding_mismatch"
+      });
       return undefined;
     }
 
+    await this.audit.append({
+      eventId: randomUUID(),
+      eventType: "approval.consumed",
+      approvalId,
+      founderId: grant.approvedBy,
+      actorId: task.actor.id,
+      taskId: task.taskId,
+      action: task.action,
+      resource: task.resource,
+      requestId,
+      occurredAt: this.now()
+    });
     return markVerified(grant);
   }
 }
