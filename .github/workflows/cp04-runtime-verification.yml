@@ -31,6 +31,7 @@ on:
       - feat/ainun-cp28-artifact-import-verification
       - feat/ainun-cp29-trusted-artifact-admission
       - feat/ainun-cp30-artifact-intake-pipeline
+      - feat/ainun-cp31-artifact-intake-ledger
   pull_request:
     branches:
       - main
@@ -59,6 +60,7 @@ on:
       - feat/ainun-cp27-artifact-export
       - feat/ainun-cp28-artifact-import-verification
       - feat/ainun-cp29-trusted-artifact-admission
+      - feat/ainun-cp30-artifact-intake-pipeline
   workflow_dispatch:
 
 permissions:
