@@ -129,3 +129,23 @@ test("resume safely retries an interrupted step with no linked run using idempot
   workflows.close();
   temp.cleanup();
 });
+
+test("executor error after run creation is reconciled instead of marked as a definite failure", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(): Promise<RunRecord> {
+      calls += 1;
+      await runs.create(record("running"));
+      throw new Error("audit sink unavailable after run creation");
+    }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-uncertain", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 1);
+  assert.equal(result.status, "interrupted");
+  assert.deepEqual(result.steps[0], { stepId: "research", status: "interrupted", runId: "run-research" });
+  workflows.close();
+  temp.cleanup();
+});
