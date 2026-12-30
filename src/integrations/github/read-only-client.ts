@@ -12,8 +12,11 @@ export type GitHubFetch = (
 ) => Promise<GitHubResponse>;
 
 export class GitHubReadError extends Error {
-  constructor(readonly code: "invalid_request" | "not_found" | "rate_limited" | "remote_error" | "invalid_response") {
+  readonly code: "invalid_request" | "not_found" | "rate_limited" | "remote_error" | "invalid_response";
+
+  constructor(code: "invalid_request" | "not_found" | "rate_limited" | "remote_error" | "invalid_response") {
     super(code);
+    this.code = code;
     this.name = "GitHubReadError";
   }
 }
@@ -127,7 +130,7 @@ export class GitHubReadOnlyClient implements GitHubReadClient {
     if (value.type !== "file" || value.encoding !== "base64") {
       throw new GitHubReadError("invalid_response");
     }
-    const encoded = requiredString(value.content).replace(/\s/g, "");
+    const encoded = requiredString(value.content).replace(/\\s/g, "");
     return {
       path: requiredString(value.path),
       content: Buffer.from(encoded, "base64").toString("utf8"),
