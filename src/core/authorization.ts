@@ -98,8 +98,7 @@ export function authorize(
   if (
     principal.roles.includes("agent") &&
     request.resource.ownerType === "module" &&
-    request.resource.ownerId !== principal.subject &&
-    request.resource.moduleId !== principal.subject
+    !(principal.moduleScopes ?? []).includes(request.resource.moduleId)
   ) {
     return { allowed: false, reason: "scope_mismatch" };
   }
