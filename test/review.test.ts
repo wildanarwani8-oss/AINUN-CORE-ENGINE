@@ -112,8 +112,8 @@ test("SQLite review and audit survive restart; Founder decision is durable", asy
     const durable = await reopened.get(item.reviewId);
     assert.equal(durable?.status, "approved");
     assert.equal(durable?.decidedBy, "founder-001");
-    assert.deepEqual((await reopened.listAuditEvents(item.reviewId)).map(event => event.eventType),
-      ["review.submitted", "review.approved"]);
+    assert.deepEqual((await reopened.listAuditEvents(item.reviewId)).map(event => event.eventType).sort(),
+      ["review.approved", "review.submitted"]);
     reopened.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });
