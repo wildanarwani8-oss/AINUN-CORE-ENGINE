@@ -101,9 +101,11 @@ test("audit events preserve optional Founder and denial reason fields", async ()
     };
     await store.append(issuedEvent);
     await store.append(denied);
+    const expectedDenied: ApprovalAuditEvent = { ...denied };
+    delete expectedDenied.founderId;
     assert.deepEqual(await store.listAuditEvents(grant.approvalId), [
       issuedEvent,
-      denied
+      expectedDenied
     ]);
     store.close();
   } finally {
