@@ -88,6 +88,15 @@ export class AgentWorkflowCoordinator {
     return ordered;
   }
 
+  private matchesRequest(request: OrchestrationRequest, run: RunRecord): boolean {
+    return run.idempotencyKey === request.task.idempotencyKey &&
+      run.taskId === request.task.taskId &&
+      run.actorId === request.task.actor.id &&
+      run.action === request.task.action &&
+      run.resource === request.task.resource &&
+      (!request.agentId || run.agentId === request.agentId);
+  }
+
   async execute(plan: AgentWorkflowPlan): Promise<AgentWorkflowResult> {
     const ordered = this.order(plan);
     if (!this.workflowStore || !this.runStore) return this.executeVolatile(plan, ordered);
@@ -140,6 +149,14 @@ export class AgentWorkflowCoordinator {
         results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: persisted.runId });
         continue;
       }
+      if (prior && !this.matchesRequest(step.request, prior)) {
+        if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
+        }
+        this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed");
+        results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        continue;
+      }
       if (prior) {
         if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", prior.runId, prior.agentId);
@@ -183,7 +200,7 @@ export class AgentWorkflowCoordinator {
         // The Orchestrator may have durably created a run before a later audit
         // or adapter error. Reconcile by idempotency key before deciding failure.
         const uncertain = await this.runStore.findByIdempotencyKey(step.request.task.idempotencyKey);
-        if (uncertain) {
+        if (uncertain && this.matchesRequest(step.request, uncertain)) {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", uncertain.runId, uncertain.agentId);
           if (uncertain.status === "succeeded") {
             this.workflowStore.updateStep(plan.workflowId, step.stepId, "succeeded", uncertain.runId, uncertain.agentId);
