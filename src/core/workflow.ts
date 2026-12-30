@@ -178,6 +178,16 @@ export class AgentWorkflowCoordinator {
     const results = new Map<string, WorkflowStepResult>();
     for (const step of ordered) {
       let persisted = this.workflowStore.get(plan.workflowId)!.steps.find(item => item.stepId === step.stepId)!;
+      const blockedBy = (step.dependsOn ?? []).filter(dependency =>
+        results.get(dependency)?.status !== "succeeded" &&
+        this.workflowStore!.get(plan.workflowId)!.steps.find(item => item.stepId === dependency)?.status !== "succeeded"
+      );
+      if (blockedBy.length > 0) {
+        if (persisted.status === "pending") this.workflowStore.updateStep(plan.workflowId, step.stepId, "blocked");
+        results.set(step.stepId, { stepId: step.stepId, status: "blocked", blockedBy });
+        continue;
+      }
+
       let request: OrchestrationRequest;
       try { request = this.requestWithInputs(step, results); }
       catch {
@@ -186,15 +196,6 @@ export class AgentWorkflowCoordinator {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed");
         }
-        continue;
-      }
-      const blockedBy = (step.dependsOn ?? []).filter(dependency =>
-        results.get(dependency)?.status !== "succeeded" &&
-        this.workflowStore!.get(plan.workflowId)!.steps.find(item => item.stepId === dependency)?.status !== "succeeded"
-      );
-      if (blockedBy.length > 0) {
-        if (persisted.status === "pending") this.workflowStore.updateStep(plan.workflowId, step.stepId, "blocked");
-        results.set(step.stepId, { stepId: step.stepId, status: "blocked", blockedBy });
         continue;
       }
 
