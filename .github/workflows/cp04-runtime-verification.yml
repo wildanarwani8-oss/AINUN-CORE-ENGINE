@@ -29,6 +29,7 @@ on:
       - feat/ainun-cp26-deliverable-handoff
       - feat/ainun-cp27-artifact-export
       - feat/ainun-cp28-artifact-import-verification
+      - feat/ainun-cp29-trusted-artifact-admission
   pull_request:
     branches:
       - main
@@ -55,6 +56,7 @@ on:
       - feat/ainun-cp25-founder-review-approval
       - feat/ainun-cp26-deliverable-handoff
       - feat/ainun-cp27-artifact-export
+      - feat/ainun-cp28-artifact-import-verification
   workflow_dispatch:
 
 permissions:
