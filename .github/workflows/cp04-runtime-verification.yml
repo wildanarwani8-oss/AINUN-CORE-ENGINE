@@ -1,10 +1,11 @@
-name: AINUN CORE CP-04 Runtime Verification
+name: AINUN CORE Runtime Verification
 
 on:
   push:
     branches:
       - feat/ainun-cp04-runtime-integration
       - feat/ainun-cp05-orchestrator-runtime
+      - feat/ainun-cp06-contract-github-integration
   pull_request:
     branches:
       - main
