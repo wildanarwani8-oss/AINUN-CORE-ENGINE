@@ -9,6 +9,7 @@ on:
       - feat/ainun-cp07-persistent-run-storage
       - feat/ainun-cp08-approval-audit-integration
       - feat/ainun-cp09-orchestration-audit
+      - feat/ainun-cp10-tool-execution-gateway
   pull_request:
     branches:
       - main
@@ -17,6 +18,7 @@ on:
       - feat/ainun-cp07-persistent-run-storage
       - feat/ainun-cp08-approval-audit-integration
       - feat/ainun-cp09-orchestration-audit
+      - feat/ainun-cp10-tool-execution-gateway
   workflow_dispatch:
 
 permissions:
