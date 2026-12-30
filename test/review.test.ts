@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  FounderReviewService, InMemoryFounderReviewStore, SqliteFounderReviewStore
+  FounderReviewService, InMemoryFounderReviewStore, SqliteFounderReviewStore,
   type FounderReviewStore
 } from "../src/core/review.ts";
 import type { AgentCollaborationResult } from "../src/core/collaboration.ts";
