@@ -235,3 +235,30 @@ test("CP-16 rejects a task actor that differs from the trusted subject", async (
   );
   assert.equal(calls, 0);
 });
+
+
+test("CP-17 reauthorizes a trusted principal before returning an idempotent replay", async () => {
+  let lookups = 0;
+  let runtimeCalls = 0;
+  const principalAuthorization = new PrincipalAuthorizationService({
+    async get(subject) {
+      lookups += 1;
+      return lookups === 1 && subject === ceo.subject ? ceo : undefined;
+    }
+  });
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => { runtimeCalls += 1; return { output: "private prior result" }; }),
+    undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
+  );
+  const req = trustedRequest(lowRiskTask("cp17-replay-authorization"));
+  const first = await orchestrator.execute(req);
+  assert.equal(first.status, "succeeded");
+
+  await assert.rejects(
+    orchestrator.execute(req),
+    (error: unknown) => error instanceof OrchestrationError &&
+      error.code === "authorization_principal_not_found"
+  );
+  assert.equal(lookups, 2);
+  assert.equal(runtimeCalls, 1);
+});
