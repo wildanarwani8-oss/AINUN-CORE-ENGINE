@@ -17,6 +17,8 @@ export type Principal = {
   subject: string;
   kind: PrincipalKind;
   roles: readonly PrincipalRole[];
+  /** Module identifiers explicitly assigned by trusted server-side policy. */
+  moduleScopes?: readonly string[];
   status: "active" | "suspended" | "revoked";
   issuer: string;
 };
