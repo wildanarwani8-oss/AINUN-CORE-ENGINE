@@ -100,7 +100,7 @@ export class SqliteWorkflowStore {
     };
   }
 
-  updateStep(workflowId: string, stepId: string, status: WorkflowStepStatus, runId?: string): StoredWorkflow {
+  updateStep(workflowId: string, stepId: string, status: WorkflowStepStatus, runId?: string, agentId?: string): StoredWorkflow {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const current = this.db.prepare(
@@ -113,9 +113,9 @@ export class SqliteWorkflowStore {
       };
       if (!allowed[current.status].includes(status)) throw new Error("invalid_workflow_step_transition");
       this.db.prepare(`
-        UPDATE ainun_workflow_steps SET status = ?, run_id = COALESCE(?, run_id), updated_at = ?
+        UPDATE ainun_workflow_steps SET status = ?, run_id = COALESCE(?, run_id), agent_id = COALESCE(?, agent_id), updated_at = ?
         WHERE workflow_id = ? AND step_id = ?
-      `).run(status, runId ?? null, this.now(), workflowId, stepId);
+      `).run(status, runId ?? null, agentId ?? null, this.now(), workflowId, stepId);
       this.db.prepare("UPDATE ainun_workflows SET updated_at = ? WHERE workflow_id = ?")
         .run(this.now(), workflowId);
       this.db.exec("COMMIT");
@@ -126,7 +126,7 @@ export class SqliteWorkflowStore {
     return this.get(workflowId)!;
   }
 
-  finish(workflowId: string, status: Exclude<WorkflowStatus, "running" | "interrupted">): StoredWorkflow {
+  finish(workflowId: string, status: Exclude<WorkflowStatus, "running">): StoredWorkflow {
     const current = this.get(workflowId);
     if (!current) throw new Error("workflow_not_found");
     if (current.status !== "running" && current.status !== "interrupted") throw new Error("invalid_workflow_transition");
