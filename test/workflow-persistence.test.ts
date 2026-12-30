@@ -1,0 +1,212 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AgentWorkflowCoordinator } from "../src/core/workflow.ts";
+import { SqliteWorkflowStore } from "../src/core/sqlite-workflow-store.ts";
+import { InMemoryRunStore, type OrchestrationRequest, type RunRecord } from "../src/core/orchestrator.ts";
+
+function temporaryDatabase() {
+  const directory = mkdtempSync(join(tmpdir(), "ainun-workflow-resume-"));
+  return { path: join(directory, "workflow.sqlite"), cleanup: () => rmSync(directory, { recursive: true, force: true }) };
+}
+
+function request(taskId = "research"): OrchestrationRequest {
+  return {
+    task: {
+      taskId, actor: { id: "ainun-core", kind: "agent" }, action: "agent.assign",
+      resource: "module:research", idempotencyKey: `idem-${taskId}`, risk: "low"
+    },
+    principal: {
+      subject: "ainun-core", kind: "agent", roles: ["ceo"],
+      status: "active", issuer: "trusted-agent-registry"
+    },
+    authorization: {
+      permission: "agent:assign",
+      resource: { ownerType: "platform", ownerId: "ainun-platform", moduleId: "research", sensitivity: "normal" }
+    },
+    requestId: `request-${taskId}`, objective: `Work on ${taskId}`, input: {}, agentId: "plato"
+  };
+}
+
+function record(status: RunRecord["status"] = "succeeded"): RunRecord {
+  return {
+    runId: "run-research", taskId: "research", idempotencyKey: "idem-research",
+    actorId: "ainun-core", action: "agent.assign", resource: "module:research",
+    agentId: "plato", status, createdAt: 1, updatedAt: 2
+  };
+}
+
+test("persistent coordinator records completed runs and actual selected agent identity", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  let calls = 0;
+  const executor = {
+    async execute(): Promise<RunRecord> {
+      calls += 1;
+      const value = record("accepted");
+      await runs.create(value);
+      await runs.transition(value.runId, "queued");
+      await runs.transition(value.runId, "running");
+      return runs.transition(value.runId, "succeeded");
+    }
+  };
+  const coordinator = new AgentWorkflowCoordinator(executor, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-durable", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 1);
+  assert.equal(result.status, "succeeded");
+  assert.equal(workflows.get("wf-durable")?.status, "succeeded");
+  assert.equal(workflows.get("wf-durable")?.steps[0].agentId, "plato");
+  assert.equal(workflows.get("wf-durable")?.steps[0].runId, "run-research");
+  workflows.close();
+  temp.cleanup();
+});
+
+test("resume reconciles an in-flight linked run without executing a duplicate", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  workflows.create("wf-inflight", [{ stepId: "research", agentId: "plato" }]);
+  workflows.updateStep("wf-inflight", "research", "running", "run-research", "plato");
+  await runs.create(record("running"));
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute() { calls += 1; throw new Error("must-not-run"); }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-inflight", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 0);
+  assert.equal(result.status, "interrupted");
+  assert.deepEqual(result.steps[0], { stepId: "research", status: "interrupted", runId: "run-research" });
+  assert.equal(workflows.get("wf-inflight")?.status, "interrupted");
+  workflows.close();
+  temp.cleanup();
+});
+
+test("resume recognizes a completed run after workflow metadata was interrupted", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  workflows.create("wf-reconcile-success", [{ stepId: "research", agentId: "plato" }]);
+  workflows.updateStep("wf-reconcile-success", "research", "running", "run-research", "plato");
+  workflows.recoverInterrupted();
+  await runs.create(record("succeeded"));
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute() { calls += 1; throw new Error("must-not-run"); }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-reconcile-success", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 0);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.steps[0].status, "succeeded");
+  assert.equal(workflows.get("wf-reconcile-success")?.status, "succeeded");
+  workflows.close();
+  temp.cleanup();
+});
+
+test("resume safely retries an interrupted step with no linked run using idempotency", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  workflows.create("wf-retry-safe", [{ stepId: "research", agentId: "plato" }]);
+  workflows.recoverInterrupted();
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(): Promise<RunRecord> {
+      calls += 1;
+      const value = record("accepted");
+      await runs.create(value);
+      await runs.transition(value.runId, "queued");
+      await runs.transition(value.runId, "running");
+      return runs.transition(value.runId, "succeeded");
+    }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-retry-safe", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 1);
+  assert.equal(result.status, "succeeded");
+  assert.equal(workflows.get("wf-retry-safe")?.steps[0].runId, "run-research");
+  workflows.close();
+  temp.cleanup();
+});
+
+test("executor error after run creation is reconciled instead of marked as a definite failure", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(): Promise<RunRecord> {
+      calls += 1;
+      await runs.create(record("running"));
+      throw new Error("audit sink unavailable after run creation");
+    }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-uncertain", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 1);
+  assert.equal(result.status, "interrupted");
+  assert.deepEqual(result.steps[0], { stepId: "research", status: "interrupted", runId: "run-research" });
+  workflows.close();
+  temp.cleanup();
+});
+
+test("resume releases a blocked dependent step after its interrupted dependency succeeds", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  workflows.create("wf-unblock", [
+    { stepId: "research", agentId: "plato" },
+    { stepId: "review", dependsOn: ["research"], agentId: "socrates" }
+  ]);
+  workflows.updateStep("wf-unblock", "research", "running", "run-research", "plato");
+  workflows.updateStep("wf-unblock", "research", "interrupted", "run-research", "plato");
+  workflows.updateStep("wf-unblock", "review", "blocked");
+  workflows.finish("wf-unblock", "interrupted");
+  await runs.create(record("succeeded"));
+  let reviewCalls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value): Promise<RunRecord> {
+      if (value.task.taskId === "review") reviewCalls += 1;
+      const next = {
+        ...record("accepted"),
+        runId: "run-review",
+        taskId: "review",
+        idempotencyKey: "idem-review",
+        agentId: "socrates"
+      };
+      await runs.create(next);
+      await runs.transition(next.runId, "queued");
+      await runs.transition(next.runId, "running");
+      return runs.transition(next.runId, "succeeded");
+    }
+  }, workflows, runs);
+  const result = await coordinator.execute({
+    workflowId: "wf-unblock",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], request: request("review") }
+    ]
+  });
+  assert.equal(reviewCalls, 1);
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded"]);
+  workflows.close();
+  temp.cleanup();
+});
+
+test("idempotency collision with a different task is never reconciled as this step", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  await runs.create({ ...record("succeeded"), taskId: "different-task" });
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute() { calls += 1; throw new Error("must-not-run-on-conflict"); }
+  }, workflows, runs);
+  const result = await coordinator.execute({ workflowId: "wf-idem-collision", steps: [{ stepId: "research", request: request() }] });
+  assert.equal(calls, 0);
+  assert.equal(result.status, "failed");
+  assert.equal(result.steps[0].status, "failed");
+  workflows.close();
+  temp.cleanup();
+});

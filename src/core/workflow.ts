@@ -1,4 +1,5 @@
-import type { OrchestrationRequest, RunRecord } from "./orchestrator.ts";
+import type { OrchestrationRequest, RunRecord, RunStore } from "./orchestrator.ts";
+import type { SqliteWorkflowStore } from "./sqlite-workflow-store.ts";
 
 export type AgentWorkflowStep = {
   stepId: string;
@@ -14,11 +15,12 @@ export type AgentWorkflowPlan = {
 export type WorkflowStepResult =
   | { stepId: string; status: "succeeded"; run: RunRecord }
   | { stepId: string; status: "failed"; code: "orchestration_failed" }
-  | { stepId: string; status: "blocked"; blockedBy: readonly string[] };
+  | { stepId: string; status: "blocked"; blockedBy: readonly string[] }
+  | { stepId: string; status: "interrupted"; runId?: string };
 
 export type AgentWorkflowResult = {
   workflowId: string;
-  status: "succeeded" | "failed" | "partial";
+  status: "succeeded" | "failed" | "partial" | "interrupted";
   steps: readonly WorkflowStepResult[];
 };
 
@@ -36,16 +38,20 @@ export class WorkflowPlanError extends Error {
 }
 
 /**
- * Runs a dependency-aware, sequential agent workflow through the existing
- * Orchestrator. Each step retains its own authorization, policy, approval,
- * idempotency, audit, and capability checks. This coordinator grants no
- * permissions and never invokes a runtime or tool directly.
+ * Runs dependency-aware workflows through the existing Orchestrator. Optional
+ * SQLite persistence records metadata only; task inputs are always supplied
+ * again by the caller. Resume reconciliation never replays a known in-flight run.
  */
 export class AgentWorkflowCoordinator {
   private readonly executor: WorkflowExecutor;
+  private readonly workflowStore?: SqliteWorkflowStore;
+  private readonly runStore?: RunStore;
 
-  constructor(executor: WorkflowExecutor) {
+  constructor(executor: WorkflowExecutor, workflowStore?: SqliteWorkflowStore, runStore?: RunStore) {
+    if (workflowStore && !runStore) throw new Error("workflow_run_store_required");
     this.executor = executor;
+    this.workflowStore = workflowStore;
+    this.runStore = runStore;
   }
 
   private order(plan: AgentWorkflowPlan): AgentWorkflowStep[] {
@@ -68,7 +74,6 @@ export class AgentWorkflowCoordinator {
         if (!byId.has(dependency)) throw new WorkflowPlanError("unknown_dependency");
       }
     }
-
     const ordered: AgentWorkflowStep[] = [];
     const completed = new Set<string>();
     while (ordered.length < plan.steps.length) {
@@ -83,37 +88,173 @@ export class AgentWorkflowCoordinator {
     return ordered;
   }
 
+  private matchesRequest(request: OrchestrationRequest, run: RunRecord): boolean {
+    return run.idempotencyKey === request.task.idempotencyKey &&
+      run.taskId === request.task.taskId &&
+      run.actorId === request.task.actor.id &&
+      run.action === request.task.action &&
+      run.resource === request.task.resource &&
+      (!request.agentId || run.agentId === request.agentId);
+  }
+
   async execute(plan: AgentWorkflowPlan): Promise<AgentWorkflowResult> {
     const ordered = this.order(plan);
-    const results = new Map<string, WorkflowStepResult>();
+    if (!this.workflowStore || !this.runStore) return this.executeVolatile(plan, ordered);
 
+    let stored = this.workflowStore.get(plan.workflowId);
+    if (!stored) {
+      stored = this.workflowStore.create(plan.workflowId, ordered.map(step => ({
+        stepId: step.stepId,
+        dependsOn: step.dependsOn,
+        // This is explicitly a marker, not a claim about the runtime selected.
+        agentId: step.request.agentId ?? "runtime-default"
+      })));
+    } else if (stored.status === "succeeded" || stored.status === "failed" || stored.status === "partial") {
+      throw new Error("workflow_already_terminal");
+    }
+
+    const results = new Map<string, WorkflowStepResult>();
     for (const step of ordered) {
+      let persisted = this.workflowStore.get(plan.workflowId)!.steps.find(item => item.stepId === step.stepId)!;
       const blockedBy = (step.dependsOn ?? []).filter(dependency =>
-        results.get(dependency)?.status !== "succeeded"
+        results.get(dependency)?.status !== "succeeded" &&
+        this.workflowStore!.get(plan.workflowId)!.steps.find(item => item.stepId === dependency)?.status !== "succeeded"
       );
+      if (blockedBy.length > 0) {
+        if (persisted.status === "pending") this.workflowStore.updateStep(plan.workflowId, step.stepId, "blocked");
+        results.set(step.stepId, { stepId: step.stepId, status: "blocked", blockedBy });
+        continue;
+      }
+
+      if (persisted.status === "succeeded") {
+        const prior = persisted.runId ? await this.runStore.get(persisted.runId) : undefined;
+        if (!prior || prior.status !== "succeeded") {
+          results.set(step.stepId, { stepId: step.stepId, status: "interrupted", ...(persisted.runId ? { runId: persisted.runId } : {}) });
+        } else {
+          results.set(step.stepId, { stepId: step.stepId, status: "succeeded", run: prior });
+        }
+        continue;
+      }
+      if (persisted.status === "failed") {
+        results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        continue;
+      }
+
+      // A linked run is authoritative. Never execute a second copy while it is in flight.
+      let prior = persisted.runId
+        ? await this.runStore.get(persisted.runId)
+        : await this.runStore.findByIdempotencyKey(step.request.task.idempotencyKey);
+      if (persisted.runId && !prior) {
+        if (persisted.status === "running") this.workflowStore.updateStep(plan.workflowId, step.stepId, "interrupted", persisted.runId);
+        results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: persisted.runId });
+        continue;
+      }
+      if (prior && !this.matchesRequest(step.request, prior)) {
+        if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
+        }
+        this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed");
+        results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        continue;
+      }
+      if (prior) {
+        if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", prior.runId, prior.agentId);
+        } else if (!persisted.runId) {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", prior.runId, prior.agentId);
+        }
+        if (prior.status === "succeeded") {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "succeeded", prior.runId, prior.agentId);
+          results.set(step.stepId, { stepId: step.stepId, status: "succeeded", run: prior });
+        } else if (prior.status === "failed" || prior.status === "cancelled") {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed", prior.runId, prior.agentId);
+          results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        } else {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "interrupted", prior.runId, prior.agentId);
+          results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: prior.runId });
+        }
+        continue;
+      }
+
+      if (persisted.status === "running" && persisted.runId) {
+        // A referenced run disappeared from durable storage. Fail closed.
+        this.workflowStore.updateStep(plan.workflowId, step.stepId, "interrupted", persisted.runId);
+        results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: persisted.runId });
+        continue;
+      }
+
+      if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
+        this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
+      }
+      try {
+        const run = await this.executor.execute(step.request);
+        this.workflowStore.updateStep(plan.workflowId, step.stepId,
+          run.status === "succeeded" ? "succeeded" :
+          run.status === "failed" || run.status === "cancelled" ? "failed" : "interrupted",
+          run.runId, run.agentId);
+        if (run.status === "succeeded") results.set(step.stepId, { stepId: step.stepId, status: "succeeded", run });
+        else if (run.status === "failed" || run.status === "cancelled") {
+          results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        } else results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: run.runId });
+      } catch {
+        // The Orchestrator may have durably created a run before a later audit
+        // or adapter error. Reconcile by idempotency key before deciding failure.
+        const uncertain = await this.runStore.findByIdempotencyKey(step.request.task.idempotencyKey);
+        if (uncertain && this.matchesRequest(step.request, uncertain)) {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", uncertain.runId, uncertain.agentId);
+          if (uncertain.status === "succeeded") {
+            this.workflowStore.updateStep(plan.workflowId, step.stepId, "succeeded", uncertain.runId, uncertain.agentId);
+            results.set(step.stepId, { stepId: step.stepId, status: "succeeded", run: uncertain });
+          } else if (uncertain.status === "failed" || uncertain.status === "cancelled") {
+            this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed", uncertain.runId, uncertain.agentId);
+            results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+          } else {
+            this.workflowStore.updateStep(plan.workflowId, step.stepId, "interrupted", uncertain.runId, uncertain.agentId);
+            results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: uncertain.runId });
+          }
+        } else {
+          this.workflowStore.updateStep(plan.workflowId, step.stepId, "failed");
+          results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
+        }
+      }
+    }
+
+    const stepResults = plan.steps.map(step => results.get(step.stepId) ??
+      ({ stepId: step.stepId, status: "interrupted" } as const));
+    const interrupted = stepResults.some(result => result.status === "interrupted");
+    const succeeded = stepResults.filter(result => result.status === "succeeded").length;
+    const failedOrBlocked = stepResults.filter(result => result.status === "failed" || result.status === "blocked").length;
+    const status = interrupted ? "interrupted" :
+      failedOrBlocked === 0 ? "succeeded" : succeeded === 0 ? "failed" : "partial";
+    this.workflowStore.finish(plan.workflowId, status);
+    return { workflowId: plan.workflowId, status, steps: stepResults };
+  }
+
+  private async executeVolatile(plan: AgentWorkflowPlan, ordered: readonly AgentWorkflowStep[]): Promise<AgentWorkflowResult> {
+    const results = new Map<string, WorkflowStepResult>();
+    for (const step of ordered) {
+      const blockedBy = (step.dependsOn ?? []).filter(dependency => results.get(dependency)?.status !== "succeeded");
       if (blockedBy.length > 0) {
         results.set(step.stepId, { stepId: step.stepId, status: "blocked", blockedBy });
         continue;
       }
       try {
         const run = await this.executor.execute(step.request);
-        if (run.status === "succeeded") {
-          results.set(step.stepId, { stepId: step.stepId, status: "succeeded", run });
-        } else {
-          results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
-        }
+        results.set(step.stepId, run.status === "succeeded"
+          ? { stepId: step.stepId, status: "succeeded", run }
+          : run.status === "failed" || run.status === "cancelled"
+            ? { stepId: step.stepId, status: "failed", code: "orchestration_failed" }
+            : { stepId: step.stepId, status: "interrupted", runId: run.runId });
       } catch {
-        // Keep internal errors and provider details out of workflow results.
         results.set(step.stepId, { stepId: step.stepId, status: "failed", code: "orchestration_failed" });
       }
     }
-
     const stepResults = plan.steps.map(step => results.get(step.stepId)!);
+    const interrupted = stepResults.some(result => result.status === "interrupted");
     const succeeded = stepResults.filter(result => result.status === "succeeded").length;
-    const failed = stepResults.filter(result => result.status === "failed").length;
-    const blocked = stepResults.filter(result => result.status === "blocked").length;
-    const status = failed + blocked === 0 ? "succeeded"
-      : succeeded === 0 ? "failed" : "partial";
+    const failedOrBlocked = stepResults.filter(result => result.status === "failed" || result.status === "blocked").length;
+    const status = interrupted ? "interrupted" :
+      failedOrBlocked === 0 ? "succeeded" : succeeded === 0 ? "failed" : "partial";
     return { workflowId: plan.workflowId, status, steps: stepResults };
   }
 }
