@@ -4,6 +4,7 @@ import type { SqliteWorkflowStore } from "./sqlite-workflow-store.ts";
 export type AgentWorkflowStep = {
   stepId: string;
   dependsOn?: readonly string[];
+  capability?: string;
   request: OrchestrationRequest;
 };
 
@@ -26,6 +27,7 @@ export type AgentWorkflowResult = {
 
 export interface WorkflowExecutor {
   execute(request: OrchestrationRequest): Promise<RunRecord>;
+  executeForCapability?(capability: string, request: OrchestrationRequest): Promise<RunRecord>;
 }
 
 export class WorkflowPlanError extends Error {
@@ -60,7 +62,9 @@ export class AgentWorkflowCoordinator {
     }
     const byId = new Map<string, AgentWorkflowStep>();
     for (const step of plan.steps) {
-      if (!step.stepId.trim() || byId.has(step.stepId) || !step.request) {
+      if (!step.stepId.trim() || byId.has(step.stepId) || !step.request ||
+          (step.capability !== undefined && (typeof step.capability !== "string" ||
+            !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(step.capability)))) {
         throw new WorkflowPlanError("invalid_workflow");
       }
       byId.set(step.stepId, step);
@@ -88,6 +92,16 @@ export class AgentWorkflowCoordinator {
     return ordered;
   }
 
+  private executeStep(step: AgentWorkflowStep): Promise<RunRecord> {
+    if (step.capability !== undefined) {
+      if (!this.executor.executeForCapability) {
+        throw new Error("workflow_capability_router_required");
+      }
+      return this.executor.executeForCapability(step.capability, step.request);
+    }
+    return this.executor.execute(step.request);
+  }
+
   private matchesRequest(request: OrchestrationRequest, run: RunRecord): boolean {
     return run.idempotencyKey === request.task.idempotencyKey &&
       run.taskId === request.task.taskId &&
@@ -107,7 +121,7 @@ export class AgentWorkflowCoordinator {
         stepId: step.stepId,
         dependsOn: step.dependsOn,
         // This is explicitly a marker, not a claim about the runtime selected.
-        agentId: step.request.agentId ?? "runtime-default"
+        agentId: step.request.agentId ?? (step.capability ? "capability-router" : "runtime-default")
       })));
     } else if (stored.status === "succeeded" || stored.status === "failed" || stored.status === "partial") {
       throw new Error("workflow_already_terminal");
@@ -187,7 +201,7 @@ export class AgentWorkflowCoordinator {
         this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
       }
       try {
-        const run = await this.executor.execute(step.request);
+        const run = await this.executeStep(step);
         this.workflowStore.updateStep(plan.workflowId, step.stepId,
           run.status === "succeeded" ? "succeeded" :
           run.status === "failed" || run.status === "cancelled" ? "failed" : "interrupted",
@@ -239,7 +253,7 @@ export class AgentWorkflowCoordinator {
         continue;
       }
       try {
-        const run = await this.executor.execute(step.request);
+        const run = await this.executeStep(step);
         results.set(step.stepId, run.status === "succeeded"
           ? { stepId: step.stepId, status: "succeeded", run }
           : run.status === "failed" || run.status === "cancelled"

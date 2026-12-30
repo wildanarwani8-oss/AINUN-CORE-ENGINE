@@ -113,3 +113,58 @@ test("workflow rejects duplicate step identifiers before execution", async () =>
     (error: unknown) => error instanceof WorkflowPlanError && error.code === "invalid_workflow"
   );
 });
+
+
+test("workflow routes capability-tagged steps through the capability executor", async () => {
+  const calls: string[] = [];
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) {
+      calls.push("default:" + value.task.taskId);
+      return run(value.task.taskId);
+    },
+    async executeForCapability(capability, value) {
+      calls.push(capability + ":" + value.task.taskId);
+      return { ...run(value.task.taskId), agentId: "robert" };
+    }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-capability",
+    steps: [
+      { stepId: "research", capability: "research.analysis", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], request: request("review") }
+    ]
+  });
+  assert.deepEqual(calls, ["research.analysis:research", "default:review"]);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.steps[0].status, "succeeded");
+  if (result.steps[0].status === "succeeded") assert.equal(result.steps[0].run.agentId, "robert");
+});
+
+test("workflow fails closed when a capability step has no capability router", async () => {
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) { calls += 1; return run(value.task.taskId); }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-no-capability-router",
+    steps: [{ stepId: "research", capability: "research.analysis", request: request("research") }]
+  });
+  assert.equal(calls, 0);
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.steps.map(step => step.status), ["failed"]);
+});
+
+test("workflow rejects malformed capability declarations before execution", async () => {
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) { calls += 1; return run(value.task.taskId); }
+  });
+  await assert.rejects(
+    coordinator.execute({
+      workflowId: "wf-invalid-capability",
+      steps: [{ stepId: "research", capability: "Research Analysis", request: request("research") }]
+    }),
+    (error: unknown) => error instanceof WorkflowPlanError && error.code === "invalid_workflow"
+  );
+  assert.equal(calls, 0);
+});

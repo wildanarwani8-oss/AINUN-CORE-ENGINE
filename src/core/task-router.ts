@@ -54,3 +54,27 @@ export class AgentTaskRouter {
     return this.orchestrator.execute({ ...request, agentId: runtime.agentId });
   }
 }
+
+
+/**
+ * Adapts the task router for workflow execution. Steps without a capability
+ * retain the supplied default executor; capability-tagged steps are routed
+ * through AgentTaskRouter and its normal Orchestrator safeguards.
+ */
+export class CapabilityRoutedWorkflowExecutor {
+  private readonly fallback: import("./workflow.ts").WorkflowExecutor;
+  private readonly router: AgentTaskRouter;
+
+  constructor(fallback: import("./workflow.ts").WorkflowExecutor, router: AgentTaskRouter) {
+    this.fallback = fallback;
+    this.router = router;
+  }
+
+  execute(request: OrchestrationRequest): Promise<RunRecord> {
+    return this.fallback.execute(request);
+  }
+
+  executeForCapability(capability: string, request: OrchestrationRequest): Promise<RunRecord> {
+    return this.router.execute(capability, request);
+  }
+}
