@@ -47,8 +47,8 @@ export class SqliteOrchestrationAuditSink implements OrchestrationAuditSink {
   }
   async listEvents(runId?: string): Promise<readonly OrchestrationAuditEvent[]> {
     const rows = (runId
-      ? this.db.prepare("SELECT * FROM ainun_orchestration_audit WHERE run_id = ? ORDER BY occurred_at, event_id").all(runId)
-      : this.db.prepare("SELECT * FROM ainun_orchestration_audit ORDER BY occurred_at, event_id").all()
+      ? this.db.prepare("SELECT * FROM ainun_orchestration_audit WHERE run_id = ? ORDER BY rowid").all(runId)
+      : this.db.prepare("SELECT * FROM ainun_orchestration_audit ORDER BY rowid").all()
     ) as unknown as StoredEvent[];
     return rows.map(fromRow);
   }
