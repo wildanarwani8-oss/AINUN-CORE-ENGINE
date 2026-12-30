@@ -7,6 +7,7 @@ export type StoredWorkflowStep = {
   stepId: string;
   dependsOn: readonly string[];
   agentId: string;
+  capability?: string;
   status: WorkflowStepStatus;
   runId?: string;
   updatedAt: number;
@@ -45,6 +46,7 @@ export class SqliteWorkflowStore {
         step_id TEXT NOT NULL,
         depends_on_json TEXT NOT NULL,
         agent_id TEXT NOT NULL,
+        capability TEXT,
         status TEXT NOT NULL CHECK (status IN ('pending','running','succeeded','failed','blocked','interrupted')),
         run_id TEXT,
         updated_at INTEGER NOT NULL,
@@ -52,10 +54,14 @@ export class SqliteWorkflowStore {
       );
       CREATE INDEX IF NOT EXISTS ainun_workflow_status_idx ON ainun_workflows(status);
     `);
+    const columns = this.db.prepare("PRAGMA table_info(ainun_workflow_steps)").all() as Array<{ name: string }>;
+    if (!columns.some(column => column.name === "capability")) {
+      this.db.exec("ALTER TABLE ainun_workflow_steps ADD COLUMN capability TEXT");
+    }
     this.db.exec("PRAGMA foreign_keys = ON");
   }
 
-  create(workflowId: string, steps: readonly { stepId: string; dependsOn?: readonly string[]; agentId: string }[]): StoredWorkflow {
+  create(workflowId: string, steps: readonly { stepId: string; dependsOn?: readonly string[]; agentId: string; capability?: string }[]): StoredWorkflow {
     if (!workflowId.trim() || steps.length === 0 ||
       steps.some(step => !step.stepId.trim() || !step.agentId.trim()) ||
       new Set(steps.map(step => step.stepId)).size !== steps.length) {
@@ -68,10 +74,10 @@ export class SqliteWorkflowStore {
         .run(workflowId, timestamp, timestamp);
       const insert = this.db.prepare(`
         INSERT INTO ainun_workflow_steps
-          (workflow_id,step_id,depends_on_json,agent_id,status,run_id,updated_at)
-        VALUES (?,?,?,?, 'pending', NULL, ?)
+          (workflow_id,step_id,depends_on_json,agent_id,capability,status,run_id,updated_at)
+        VALUES (?,?,?,?,?, 'pending', NULL, ?)
       `);
-      for (const step of steps) insert.run(workflowId, step.stepId, JSON.stringify(step.dependsOn ?? []), step.agentId, timestamp);
+      for (const step of steps) insert.run(workflowId, step.stepId, JSON.stringify(step.dependsOn ?? []), step.agentId, step.capability ?? null, timestamp);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -87,14 +93,14 @@ export class SqliteWorkflowStore {
     if (!row) return undefined;
     const rows = this.db.prepare("SELECT * FROM ainun_workflow_steps WHERE workflow_id = ? ORDER BY rowid")
       .all(workflowId) as Array<{
-        step_id: string; depends_on_json: string; agent_id: string; status: WorkflowStepStatus;
+        step_id: string; depends_on_json: string; agent_id: string; capability: string | null; status: WorkflowStepStatus;
         run_id: string | null; updated_at: number;
       }>;
     return {
       workflowId: row.workflow_id, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
       steps: rows.map(step => ({
         stepId: step.step_id, dependsOn: JSON.parse(step.depends_on_json) as string[],
-        agentId: step.agent_id, status: step.status,
+        agentId: step.agent_id, ...(step.capability === null ? {} : { capability: step.capability }), status: step.status,
         ...(step.run_id === null ? {} : { runId: step.run_id }), updatedAt: step.updated_at
       }))
     };

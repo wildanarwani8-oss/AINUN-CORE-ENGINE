@@ -26,6 +26,10 @@ export class AgentTaskRouter {
     this.registry = registry;
   }
 
+  canResumeCapability(capability: string, agentId: string): boolean {
+    return this.registry.resolve(agentId) !== undefined && this.registry.hasCapability(agentId, capability);
+  }
+
   async execute(capability: string, request: OrchestrationRequest): Promise<RunRecord> {
     let runtime;
     try {
@@ -76,5 +80,9 @@ export class CapabilityRoutedWorkflowExecutor {
 
   executeForCapability(capability: string, request: OrchestrationRequest): Promise<RunRecord> {
     return this.router.execute(capability, request);
+  }
+
+  canResumeCapability(capability: string, agentId: string): boolean {
+    return this.router.canResumeCapability(capability, agentId);
   }
 }

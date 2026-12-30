@@ -21,6 +21,7 @@ on:
       - feat/ainun-cp18-persistent-workflow-store
       - feat/ainun-cp19-capability-task-routing
       - feat/ainun-cp20-capability-workflow-routing
+      - feat/ainun-cp21-persistent-capability-binding
   pull_request:
     branches:
       - main
@@ -39,6 +40,7 @@ on:
       - feat/ainun-cp17-agent-workflow-coordination
       - feat/ainun-cp18-persistent-workflow-store
       - feat/ainun-cp19-capability-task-routing
+      - feat/ainun-cp20-capability-workflow-routing
   workflow_dispatch:
 
 permissions:

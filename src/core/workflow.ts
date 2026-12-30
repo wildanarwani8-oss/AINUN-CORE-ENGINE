@@ -28,6 +28,7 @@ export type AgentWorkflowResult = {
 export interface WorkflowExecutor {
   execute(request: OrchestrationRequest): Promise<RunRecord>;
   executeForCapability?(capability: string, request: OrchestrationRequest): Promise<RunRecord>;
+  canResumeCapability?(capability: string, agentId: string): boolean;
 }
 
 export class WorkflowPlanError extends Error {
@@ -102,6 +103,11 @@ export class AgentWorkflowCoordinator {
     return this.executor.execute(step.request);
   }
 
+  private matchesCapability(step: AgentWorkflowStep, run: RunRecord): boolean {
+    if (step.capability === undefined) return true;
+    return this.executor.canResumeCapability?.(step.capability, run.agentId) ?? false;
+  }
+
   private matchesRequest(request: OrchestrationRequest, run: RunRecord): boolean {
     return run.idempotencyKey === request.task.idempotencyKey &&
       run.taskId === request.task.taskId &&
@@ -121,9 +127,16 @@ export class AgentWorkflowCoordinator {
         stepId: step.stepId,
         dependsOn: step.dependsOn,
         // This is explicitly a marker, not a claim about the runtime selected.
-        agentId: step.request.agentId ?? (step.capability ? "capability-router" : "runtime-default")
+        agentId: step.request.agentId ?? (step.capability ? "capability-router" : "runtime-default"),
+        capability: step.capability
       })));
-    } else if (stored.status === "succeeded" || stored.status === "failed" || stored.status === "partial") {
+    } else {
+      const storedById = new Map(stored.steps.map(step => [step.stepId, step]));
+      if (stored.steps.length !== ordered.length || ordered.some(step =>
+        !storedById.has(step.stepId) || storedById.get(step.stepId)!.capability !== step.capability
+      )) throw new Error("workflow_capability_binding_mismatch");
+    }
+    if (stored.status === "succeeded" || stored.status === "failed" || stored.status === "partial") {
       throw new Error("workflow_already_terminal");
     }
 
@@ -163,7 +176,7 @@ export class AgentWorkflowCoordinator {
         results.set(step.stepId, { stepId: step.stepId, status: "interrupted", runId: persisted.runId });
         continue;
       }
-      if (prior && !this.matchesRequest(step.request, prior)) {
+      if (prior && (!this.matchesRequest(step.request, prior) || !this.matchesCapability(step, prior))) {
         if (persisted.status === "pending" || persisted.status === "interrupted" || persisted.status === "blocked") {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running");
         }
@@ -214,7 +227,7 @@ export class AgentWorkflowCoordinator {
         // The Orchestrator may have durably created a run before a later audit
         // or adapter error. Reconcile by idempotency key before deciding failure.
         const uncertain = await this.runStore.findByIdempotencyKey(step.request.task.idempotencyKey);
-        if (uncertain && this.matchesRequest(step.request, uncertain)) {
+        if (uncertain && this.matchesRequest(step.request, uncertain) && this.matchesCapability(step, uncertain)) {
           this.workflowStore.updateStep(plan.workflowId, step.stepId, "running", uncertain.runId, uncertain.agentId);
           if (uncertain.status === "succeeded") {
             this.workflowStore.updateStep(plan.workflowId, step.stepId, "succeeded", uncertain.runId, uncertain.agentId);
