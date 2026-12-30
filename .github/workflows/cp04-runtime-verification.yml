@@ -1,4 +1,5 @@
 name: AINUN CORE Runtime Verification
+# CP-15 follow-up: verify explicit class fields under Node 26 strip-only TypeScript.
 
 on:
   push:
