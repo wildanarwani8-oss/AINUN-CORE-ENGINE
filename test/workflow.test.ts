@@ -1,0 +1,115 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AgentWorkflowCoordinator, WorkflowPlanError } from "../src/core/workflow.ts";
+import type { OrchestrationRequest, RunRecord } from "../src/core/orchestrator.ts";
+
+function request(taskId: string): OrchestrationRequest {
+  return {
+    task: {
+      taskId, actor: { id: "ainun-core", kind: "agent" }, action: "agent.assign",
+      resource: "module:research", idempotencyKey: `idem-${taskId}`, risk: "low"
+    },
+    principal: {
+      subject: "ainun-core", kind: "agent", roles: ["ceo"],
+      status: "active", issuer: "trusted-agent-registry"
+    },
+    authorization: {
+      permission: "agent:assign",
+      resource: {
+        ownerType: "platform", ownerId: "ainun-platform",
+        moduleId: "research", sensitivity: "normal"
+      }
+    },
+    requestId: `request-${taskId}`, objective: `Work on ${taskId}`, input: {}
+  };
+}
+
+function run(taskId: string, status: RunRecord["status"] = "succeeded"): RunRecord {
+  return {
+    runId: `run-${taskId}`, taskId, idempotencyKey: `idem-${taskId}`,
+    actorId: "ainun-core", action: "agent.assign", resource: "module:research",
+    agentId: "plato", status, createdAt: 1, updatedAt: 2
+  };
+}
+
+test("workflow executes dependencies in order even when declared out of order", async () => {
+  const calls: string[] = [];
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) { calls.push(value.task.taskId); return run(value.task.taskId); }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-order",
+    steps: [
+      { stepId: "review", dependsOn: ["research"], request: request("review") },
+      { stepId: "research", request: request("research") }
+    ]
+  });
+  assert.deepEqual(calls, ["research", "review"]);
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded"]);
+});
+
+test("failed dependencies block downstream steps while independent work continues", async () => {
+  const calls: string[] = [];
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) {
+      calls.push(value.task.taskId);
+      if (value.task.taskId === "research") throw new Error("private adapter detail");
+      return run(value.task.taskId);
+    }
+  });
+  const result = await coordinator.execute({
+    workflowId: "wf-partial",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], request: request("review") },
+      { stepId: "independent", request: request("independent") }
+    ]
+  });
+  assert.deepEqual(calls, ["research", "independent"]);
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.steps.map(step => step.status), ["failed", "blocked", "succeeded"]);
+  assert.deepEqual(result.steps[1], { stepId: "review", status: "blocked", blockedBy: ["research"] });
+  assert.equal(JSON.stringify(result).includes("private adapter detail"), false);
+});
+
+test("workflow rejects unknown dependencies and cycles before execution", async () => {
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) { calls += 1; return run(value.task.taskId); }
+  });
+  await assert.rejects(
+    coordinator.execute({
+      workflowId: "wf-unknown",
+      steps: [{ stepId: "a", dependsOn: ["missing"], request: request("a") }]
+    }),
+    (error: unknown) => error instanceof WorkflowPlanError && error.code === "unknown_dependency"
+  );
+  await assert.rejects(
+    coordinator.execute({
+      workflowId: "wf-cycle",
+      steps: [
+        { stepId: "a", dependsOn: ["b"], request: request("a") },
+        { stepId: "b", dependsOn: ["a"], request: request("b") }
+      ]
+    }),
+    (error: unknown) => error instanceof WorkflowPlanError && error.code === "workflow_cycle"
+  );
+  assert.equal(calls, 0);
+});
+
+test("workflow rejects duplicate step identifiers before execution", async () => {
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute(value) { return run(value.task.taskId); }
+  });
+  await assert.rejects(
+    coordinator.execute({
+      workflowId: "wf-duplicate",
+      steps: [
+        { stepId: "same", request: request("a") },
+        { stepId: "same", request: request("b") }
+      ]
+    }),
+    (error: unknown) => error instanceof WorkflowPlanError && error.code === "invalid_workflow"
+  );
+});

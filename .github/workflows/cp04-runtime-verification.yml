@@ -1,4 +1,4 @@
-# CP-16 verification includes registry-backed Orchestrator selection.
+# CP-17 verification covers dependency-aware agent workflow coordination.
 name: AINUN CORE Runtime Verification
 
 on:
@@ -17,6 +17,7 @@ on:
       - feat/ainun-cp14-tool-failure-containment
       - feat/ainun-cp15-agent-runtime-registry
       - feat/ainun-cp16-runtime-registry-orchestrator
+      - feat/ainun-cp17-agent-workflow-coordination
   pull_request:
     branches:
       - main
@@ -32,6 +33,7 @@ on:
       - feat/ainun-cp14-tool-failure-containment
       - feat/ainun-cp15-agent-runtime-registry
       - feat/ainun-cp16-runtime-registry-orchestrator
+      - feat/ainun-cp17-agent-workflow-coordination
   workflow_dispatch:
 
 permissions:
