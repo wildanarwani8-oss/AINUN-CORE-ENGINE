@@ -101,12 +101,22 @@ function matchesTask(grant: ApprovalGrant, task: TaskRequest, requestId: string)
 }
 
 export class ApprovalService {
+  private readonly verifier: FounderSessionVerifier;
+  private readonly store: ApprovalStore;
+  private readonly now: () => number;
+  private readonly audit: ApprovalAuditSink;
+
   constructor(
-    private readonly verifier: FounderSessionVerifier,
-    private readonly store: ApprovalStore = new InMemoryApprovalStore(),
-    private readonly now: () => number = Date.now,
-    private readonly audit: ApprovalAuditSink = new InMemoryApprovalAuditSink()
-  ) {}
+    verifier: FounderSessionVerifier,
+    store: ApprovalStore = new InMemoryApprovalStore(),
+    now: () => number = Date.now,
+    audit: ApprovalAuditSink = new InMemoryApprovalAuditSink()
+  ) {
+    this.verifier = verifier;
+    this.store = store;
+    this.now = now;
+    this.audit = audit;
+  }
 
   async issue(
     input: ApprovalIssueRequest,
