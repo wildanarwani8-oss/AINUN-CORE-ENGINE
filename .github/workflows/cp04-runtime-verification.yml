@@ -12,6 +12,7 @@ on:
       - feat/ainun-cp10-tool-execution-gateway
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
+      - feat/ainun-cp13-tool-execution-audit
   pull_request:
     branches:
       - main
@@ -23,6 +24,7 @@ on:
       - feat/ainun-cp10-tool-execution-gateway
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
+      - feat/ainun-cp13-tool-execution-audit
   workflow_dispatch:
 
 permissions:
