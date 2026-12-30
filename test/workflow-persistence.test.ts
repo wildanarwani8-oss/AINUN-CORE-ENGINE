@@ -210,3 +210,56 @@ test("idempotency collision with a different task is never reconciled as this st
   workflows.close();
   temp.cleanup();
 });
+
+
+test("persistent capability binding is stored and checked on resume", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  const routedRequest = { ...request(), agentId: undefined };
+  const selected = { ...record("succeeded"), agentId: "plato" };
+  workflows.create("wf-capability-binding", [
+    { stepId: "research", agentId: "capability-router", capability: "research.analysis" }
+  ]);
+  await runs.create(selected);
+  let calls = 0;
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute() { calls += 1; return selected; },
+    async executeForCapability() { calls += 1; return selected; },
+    canResumeCapability(capability, agentId) {
+      return capability === "research.analysis" && agentId === "plato";
+    }
+  }, workflows, runs);
+  const result = await coordinator.execute({
+    workflowId: "wf-capability-binding",
+    steps: [{ stepId: "research", capability: "research.analysis", request: routedRequest }]
+  });
+  assert.equal(calls, 0);
+  assert.equal(result.status, "succeeded");
+  assert.equal(workflows.get("wf-capability-binding")?.steps[0].capability, "research.analysis");
+  workflows.close();
+  temp.cleanup();
+});
+
+test("persistent capability binding rejects a changed capability on resume", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  workflows.create("wf-capability-changed", [
+    { stepId: "research", agentId: "capability-router", capability: "research.analysis" }
+  ]);
+  const coordinator = new AgentWorkflowCoordinator({
+    async execute() { return record(); },
+    async executeForCapability() { return record(); },
+    canResumeCapability() { return true; }
+  }, workflows, runs);
+  await assert.rejects(
+    coordinator.execute({
+      workflowId: "wf-capability-changed",
+      steps: [{ stepId: "research", capability: "research.review", request: { ...request(), agentId: undefined } }]
+    }),
+    /workflow_capability_binding_mismatch/
+  );
+  workflows.close();
+  temp.cleanup();
+});
