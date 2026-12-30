@@ -17,7 +17,11 @@ export type AuthorizationDecision =
     };
 
 const rolePermissions: Record<PrincipalRole, readonly string[]> = {
-  ceo: ["*"],
+  ceo: [
+    "task:create", "task:read", "task:cancel", "run:read", "run:execute:approved",
+    "audit:read", "audit:append", "repository:write", "deployment:execute",
+    "provider:configure", "identity:manage", "governance:approve", "memory:read:scoped"
+  ],
   operator: [
     "task:create",
     "task:read",
@@ -75,7 +79,7 @@ export function authorize(
 
   const hasPermission = principal.roles.some((role) => {
     const permissions = rolePermissions[role];
-    return permissions.includes("*") || permissions.includes(request.permission);
+    return permissions.includes(request.permission);
   });
 
   if (!hasPermission) {
