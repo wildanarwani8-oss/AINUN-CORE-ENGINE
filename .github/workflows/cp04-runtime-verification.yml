@@ -27,6 +27,7 @@ on:
       - feat/ainun-cp24-agent-collaboration-pipeline
       - feat/ainun-cp25-founder-review-approval
       - feat/ainun-cp26-deliverable-handoff
+      - feat/ainun-cp27-artifact-export
   pull_request:
     branches:
       - main
@@ -51,6 +52,7 @@ on:
       - feat/ainun-cp23-output-validation-aggregation
       - feat/ainun-cp24-agent-collaboration-pipeline
       - feat/ainun-cp25-founder-review-approval
+      - feat/ainun-cp26-deliverable-handoff
   workflow_dispatch:
 
 permissions:
