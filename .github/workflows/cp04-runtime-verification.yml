@@ -13,6 +13,7 @@ on:
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-orchestrator-tool-integration
+      - feat/ainun-cp14-tool-failure-containment
   pull_request:
     branches:
       - main
@@ -25,6 +26,7 @@ on:
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-orchestrator-tool-integration
+      - feat/ainun-cp14-tool-failure-containment
   workflow_dispatch:
 
 permissions:

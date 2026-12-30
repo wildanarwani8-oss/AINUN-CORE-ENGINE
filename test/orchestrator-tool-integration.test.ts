@@ -82,3 +82,20 @@ test("Founder approval policy blocks elevated tool execution before gateway acce
   await assert.rejects(orchestrator.execute(request("elevated", "cp13-elevated-idem")), /policy_approval_required/);
   assert.equal(calls, 0);
 });
+
+
+test("orchestrator contains an unexpected gateway adapter exception and closes the run", async () => {
+  const throwingGateway = {
+    execute: async () => { throw new Error("private adapter details must not escape"); }
+  } as unknown as ToolExecutionGateway;
+  const orchestrator = new Orchestrator(
+    unusedRuntime, undefined, undefined, () => 1_000, undefined, throwingGateway
+  );
+
+  const run = await orchestrator.execute(request());
+  assert.equal(run.status, "failed");
+  assert.deepEqual(run.failure, {
+    code: "tool_execution_failed", message: "Tool execution failed."
+  });
+  assert.equal(JSON.stringify(run).includes("private adapter details"), false);
+});
