@@ -46,7 +46,7 @@ function service(store = new InMemoryFounderReviewStore(), identity: Principal |
 }
 
 test("only a verified human Founder can approve a final collaboration result", async () => {
-  const reviews = service();
+  const reviews = service(new InMemoryFounderReviewStore(), ceo);
   const submitted = await reviews.submit(result());
   await assert.rejects(reviews.decide(submitted.reviewId, "approved", "valid-session"), /founder_verification_failed/);
   const founderReviews = service(new InMemoryFounderReviewStore(), founder);
@@ -66,8 +66,17 @@ test("rejected, pending, and altered results cannot be treated as approved", asy
   const second = await reviews.submit({ ...result(), collaborationId: "collab-video-002",
     workflow: { ...result().workflow, workflowId: "collab-video-002" } });
   await reviews.decide(second.reviewId, "approved", "valid-session");
-  const changed = result();
-  changed.workflow.aggregate.outputs[0].output.script = "changed after approval";
+  const original = result();
+  const changed: AgentCollaborationResult = {
+    ...original,
+    workflow: {
+      ...original.workflow,
+      aggregate: {
+        ...original.workflow.aggregate,
+        outputs: [{ ...original.workflow.aggregate.outputs[0], output: { script: "changed after approval" } }]
+      }
+    }
+  };
   await assert.rejects(reviews.assertApproved(second.reviewId, changed), /founder_review_not_approved/);
 });
 
