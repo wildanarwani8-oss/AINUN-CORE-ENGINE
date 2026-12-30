@@ -99,7 +99,7 @@ export class AgentWorkflowCoordinator {
       }
       return this.executor.executeForCapability(step.capability, step.request);
     }
-    return this.executeStep(step);
+    return this.executor.execute(step.request);
   }
 
   private matchesRequest(request: OrchestrationRequest, run: RunRecord): boolean {
@@ -121,7 +121,7 @@ export class AgentWorkflowCoordinator {
         stepId: step.stepId,
         dependsOn: step.dependsOn,
         // This is explicitly a marker, not a claim about the runtime selected.
-        agentId: step.request.agentId ?? "runtime-default"
+        agentId: step.request.agentId ?? (step.capability ? "capability-router" : "runtime-default")
       })));
     } else if (stored.status === "succeeded" || stored.status === "failed" || stored.status === "partial") {
       throw new Error("workflow_already_terminal");
