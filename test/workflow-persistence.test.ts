@@ -263,3 +263,26 @@ test("persistent capability binding rejects a changed capability on resume", asy
   workflows.close();
   temp.cleanup();
 });
+
+
+test("persistent workflow stores input binding contract and rejects changes on resume", async () => {
+  const temp = temporaryDatabase();
+  const workflows = new SqliteWorkflowStore(temp.path);
+  const runs = new InMemoryRunStore();
+  const bindings = [{ stepId: "research", outputKey: "summary", inputKey: "sourceSummary" }];
+  workflows.create("wf-persisted-handoff", [
+    { stepId: "research", agentId: "plato" },
+    { stepId: "review", agentId: "socrates", dependsOn: ["research"], inputFrom: bindings }
+  ]);
+  const coordinator = new AgentWorkflowCoordinator({ async execute() { return record(); } }, workflows, runs);
+  await assert.rejects(coordinator.execute({
+    workflowId: "wf-persisted-handoff",
+    steps: [
+      { stepId: "research", request: request("research") },
+      { stepId: "review", dependsOn: ["research"], inputFrom: [{ ...bindings[0], outputKey: "other" }], request: request("review") }
+    ]
+  }), /workflow_capability_binding_mismatch/);
+  assert.deepEqual(workflows.get("wf-persisted-handoff")?.steps[1].inputFrom, bindings);
+  workflows.close();
+  temp.cleanup();
+});
