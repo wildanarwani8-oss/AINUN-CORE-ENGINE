@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/ainun-cp04-runtime-integration
+      - feat/ainun-cp05-orchestrator-runtime
   pull_request:
     branches:
       - main
