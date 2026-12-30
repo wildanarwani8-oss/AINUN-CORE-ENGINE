@@ -34,7 +34,8 @@ function record(status: RunRecord["status"] = "succeeded"): RunRecord {
   return {
     runId: "run-research", taskId: "research", idempotencyKey: "idem-research",
     actorId: "ainun-core", action: "agent.assign", resource: "module:research",
-    agentId: "plato", status, createdAt: 1, updatedAt: 2
+    agentId: "plato", status, createdAt: 1, updatedAt: 2,
+    ...(status === "succeeded" ? { result: { output: {} } } : {})
   };
 }
 
