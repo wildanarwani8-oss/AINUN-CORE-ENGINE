@@ -38,6 +38,7 @@ on:
       - feat/ainun-cp16-runtime-registry-orchestrator
       - feat/ainun-cp17-agent-workflow-coordination
       - feat/ainun-cp18-persistent-workflow-store
+      - feat/ainun-cp19-capability-task-routing
   workflow_dispatch:
 
 permissions:
