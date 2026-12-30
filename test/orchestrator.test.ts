@@ -5,6 +5,7 @@ import { ApprovalService } from "../src/core/approval.ts";
 import type { AgentInvocation, AgentRuntime, AgentRuntimeResult } from "../src/core/runtime.ts";
 import type { Principal } from "../src/core/identity.ts";
 import type { TaskRequest } from "../src/core/contracts.ts";
+import { TrustedIdentityAdapter } from "../src/core/trusted-identity-adapter.ts";
 
 const founder: Principal = {
   subject: "founder-001", kind: "human", roles: ["founder"],
@@ -155,10 +156,15 @@ test("run store rejects illegal lifecycle transitions", async () => {
 
 import { PrincipalAuthorizationService } from "../src/core/principal-authorization.ts";
 
-function trustedRequest(task: TaskRequest, trustedSubject = ceo.subject) {
+async function trustedRequest(task: TaskRequest, principal: Principal = ceo) {
+  const adapter = new TrustedIdentityAdapter({
+    async verifySession(credential) { return credential === "valid-server-session" ? principal : null; }
+  });
+  const verifiedIdentity = await adapter.authenticate("valid-server-session");
+  if (!verifiedIdentity) throw new Error("test_identity_setup_failed");
   return {
     task,
-    trustedSubject,
+    verifiedIdentity,
     authorization: {
       permission: "agent:assign",
       resource: {
@@ -183,7 +189,7 @@ test("CP-16 orchestrator resolves and authorizes principal from trusted storage"
     fakeRuntime(async () => { calls += 1; return { output: "authorized" }; }),
     undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
   );
-  const run = await orchestrator.execute(trustedRequest(lowRiskTask("cp16-trusted-idem")));
+  const run = await orchestrator.execute(await trustedRequest(lowRiskTask("cp16-trusted-idem")));
   assert.equal(run.status, "succeeded");
   assert.equal(calls, 1);
 });
@@ -196,7 +202,7 @@ test("CP-16 denies unknown trusted subjects before runtime execution", async () 
     undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
   );
   await assert.rejects(
-    orchestrator.execute(trustedRequest({ ...lowRiskTask("cp16-unknown-idem"), actor: { id: "unknown-subject", kind: "agent" } }, "unknown-subject")),
+    orchestrator.execute(await trustedRequest({ ...lowRiskTask("cp16-unknown-idem"), actor: { id: "unknown-subject", kind: "agent" } }, { ...ceo, subject: "unknown-subject" })),
     (error: unknown) => error instanceof OrchestrationError && error.code === "authorization_principal_not_found"
   );
   assert.equal(calls, 0);
@@ -211,7 +217,7 @@ test("CP-16 trusted CEO identity cannot claim Founder-only permissions", async (
     fakeRuntime(async () => { calls += 1; return { output: "must not execute" }; }),
     undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
   );
-  const req = trustedRequest(lowRiskTask("cp16-ceo-denied"));
+  const req = await trustedRequest(lowRiskTask("cp16-ceo-denied"));
   req.authorization.permission = "repository:write";
   await assert.rejects(
     orchestrator.execute(req),
@@ -230,7 +236,7 @@ test("CP-16 rejects a task actor that differs from the trusted subject", async (
     undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
   );
   await assert.rejects(
-    orchestrator.execute(trustedRequest({ ...lowRiskTask("cp16-subject-mismatch"), actor: { id: founder.subject, kind: "human" } })),
+    orchestrator.execute(await trustedRequest({ ...lowRiskTask("cp16-subject-mismatch"), actor: { id: founder.subject, kind: "human" } })),
     (error: unknown) => error instanceof OrchestrationError && error.code === "invalid_or_unverified_actor"
   );
   assert.equal(calls, 0);
@@ -250,7 +256,7 @@ test("CP-17 reauthorizes a trusted principal before returning an idempotent repl
     fakeRuntime(async () => { runtimeCalls += 1; return { output: "private prior result" }; }),
     undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
   );
-  const req = trustedRequest(lowRiskTask("cp17-replay-authorization"));
+  const req = await trustedRequest(lowRiskTask("cp17-replay-authorization"));
   const first = await orchestrator.execute(req);
   assert.equal(first.status, "succeeded");
 
@@ -261,4 +267,25 @@ test("CP-17 reauthorizes a trusted principal before returning an idempotent repl
   );
   assert.equal(lookups, 2);
   assert.equal(runtimeCalls, 1);
+});
+
+
+test("CP-18 rejects a structurally forged identity context", async () => {
+  let calls = 0;
+  const principalAuthorization = new PrincipalAuthorizationService({
+    async get(subject) { return subject === ceo.subject ? ceo : undefined; }
+  });
+  const orchestrator = new Orchestrator(
+    fakeRuntime(async () => { calls += 1; return { output: "must not execute" }; }),
+    undefined, new InMemoryRunStore(), Date.now, undefined, principalAuthorization
+  );
+  const forged = Object.freeze({}) as import("../src/core/trusted-identity-adapter.ts").VerifiedIdentityContext;
+  await assert.rejects(
+    orchestrator.execute({
+      ...await trustedRequest(lowRiskTask("cp18-forged-context")),
+      verifiedIdentity: forged
+    }),
+    (error: unknown) => error instanceof OrchestrationError && error.code === "invalid_or_unverified_actor"
+  );
+  assert.equal(calls, 0);
 });
