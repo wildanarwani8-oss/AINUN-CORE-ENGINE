@@ -142,7 +142,7 @@ export class Orchestrator {
     if (request.approvalId && this.approvals) approval = await this.approvals.consume(request.approvalId, task, requestId);
     const policyDecision = evaluateTaskPolicy(task, approval, { requestId, now: this.now() });
     if (!policyDecision.allowed) {
-      await this.recordEvent(request, "request.denied", { reason: `policy_${policyDecision.reason}` });
+      await this.recordEvent(request, "request.denied", selectedAgentId, { reason: `policy_${policyDecision.reason}` });
       throw new OrchestrationError(`policy_${policyDecision.reason}`);
     }
     const createdAt = this.now();
@@ -154,7 +154,7 @@ export class Orchestrator {
     try { await this.store.create(run); } catch {
       const raced = await this.store.findByIdempotencyKey(task.idempotencyKey);
       if (raced && raced.taskId === task.taskId && raced.actorId === task.actor.id &&
-        raced.action === task.action && raced.resource === task.resource && raced.agentId === this.runtime.agentId) return raced;
+        raced.action === task.action && raced.resource === task.resource && raced.agentId === selectedAgentId) return raced;
       throw new OrchestrationError("idempotency_conflict");
     }
     await this.recordEvent(request, "run.accepted", selectedAgentId, { runId: run.runId });
@@ -187,7 +187,7 @@ export class Orchestrator {
         const failed = await this.store.transition(run.runId, "failed", {
           failure: { code: "tool_execution_failed", message: "Tool execution failed." }
         });
-        await this.recordEvent(request, "run.failed", { runId: run.runId, reason: "tool_execution_failed" });
+        await this.recordEvent(request, "run.failed", selectedAgentId, { runId: run.runId, reason: "tool_execution_failed" });
         return failed;
       }
     }
@@ -202,11 +202,11 @@ export class Orchestrator {
       const failed = await this.store.transition(run.runId, "failed", {
         failure: { code: "runtime_execution_failed", message: "Agent runtime execution failed." }
       });
-      await this.recordEvent(request, "run.failed", { runId: run.runId, reason: "runtime_execution_failed" });
+      await this.recordEvent(request, "run.failed", selectedAgentId, { runId: run.runId, reason: "runtime_execution_failed" });
       return failed;
     }
     const completed = await this.store.transition(run.runId, "succeeded", { result });
-    await this.recordEvent(request, "run.succeeded", { runId: run.runId });
+    await this.recordEvent(request, "run.succeeded", selectedAgentId, { runId: run.runId });
     return completed;
   }
 }
