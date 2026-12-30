@@ -24,6 +24,7 @@ on:
       - feat/ainun-cp21-persistent-capability-binding
       - feat/ainun-cp22-workflow-result-coordination
       - feat/ainun-cp23-output-validation-aggregation
+      - feat/ainun-cp24-agent-collaboration-pipeline
   pull_request:
     branches:
       - main
@@ -45,6 +46,7 @@ on:
       - feat/ainun-cp20-capability-workflow-routing
       - feat/ainun-cp21-persistent-capability-binding
       - feat/ainun-cp22-workflow-result-coordination
+      - feat/ainun-cp23-output-validation-aggregation
   workflow_dispatch:
 
 permissions:
