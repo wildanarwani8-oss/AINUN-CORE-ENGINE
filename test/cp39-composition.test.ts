@@ -131,7 +131,7 @@ test("composition wires verified identity, server policy and the existing task r
         };
       }
     },
-    humanPrincipals: [founder],
+    principalDirectory: new StaticHumanPrincipalDirectory([founder]),
     mobileIdentity: { issuer: "test-issuer", audience: "lyceum-mobile", now: () => 200 },
     actionPermissions: { "lesson.prepare": "task:create" },
     resourcePolicies: [{ resource: "academy:lesson-01", context: resource }],
@@ -166,7 +166,7 @@ test("composition denies unmapped actions before the router is called", async ()
         issuedAt: 100, expiresAt: 1000, tokenId: "token-denied"
       };
     } },
-    humanPrincipals: [operator],
+    principalDirectory: new StaticHumanPrincipalDirectory([operator]),
     mobileIdentity: { issuer: "test-issuer", audience: "lyceum-mobile", now: () => 200 },
     actionPermissions: { "lesson.prepare": "task:create" },
     resourcePolicies: [{ resource: "academy:lesson-01", context: resource }],
