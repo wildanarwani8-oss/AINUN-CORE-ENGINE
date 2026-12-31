@@ -60,3 +60,11 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Critical resource policy continues to require Founder authority; World State decision authority remains with FABER.
 - The included static directory is an in-memory/local adapter for deterministic tests, not a production identity database. The token verifier, durable principal directory, policy configuration and task router remain injected dependencies.
 - No HTTP listener, credential issuer, provider activation, live database, deployment, or paid service is introduced.
+
+## CP-40 persistent human-principal directory
+
+- Adds a local SQLite principal store with explicit registration, durable status changes, and restart persistence.
+- Injects the mobile principal directory into the composition root instead of constructing an in-memory account list inside it.
+- The SQLite mobile adapter exposes only active human Founder/operator records; Living Agents, AINUN CEO, FABER service identities, and physical characters remain excluded.
+- The store does not authenticate callers, issue credentials, grant permissions, start an HTTP listener, activate providers, or deploy services.
+- Database path, trusted provisioning, backups, and lifecycle remain host responsibilities; no live account database is provisioned by this checkpoint.

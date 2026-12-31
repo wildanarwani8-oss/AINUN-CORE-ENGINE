@@ -1,8 +1,11 @@
 import { AuthenticatedTaskApi } from "./authenticated-task-api.ts";
 import type { AuthenticatedTaskRouter } from "./authenticated-task-api.ts";
-import { StaticHumanPrincipalDirectory } from "./principal-directory.ts";
-import { MobileIdentityService, type MobileIdentityOptions, type MobileTokenVerifier } from "./mobile-identity.ts";
-import type { Principal } from "./identity.ts";
+import {
+  MobileIdentityService,
+  type MobileIdentityOptions,
+  type MobilePrincipalDirectory,
+  type MobileTokenVerifier
+} from "./mobile-identity.ts";
 import {
   PolicyBackedTaskAuthorizationResolver,
   type TaskResourcePolicyEntry
@@ -10,7 +13,7 @@ import {
 
 export type AuthenticatedTaskCompositionOptions = {
   tokenVerifier: MobileTokenVerifier;
-  humanPrincipals: readonly Principal[];
+  principalDirectory: MobilePrincipalDirectory;
   mobileIdentity: MobileIdentityOptions;
   actionPermissions: Readonly<Record<string, string>>;
   resourcePolicies: readonly TaskResourcePolicyEntry[];
@@ -19,12 +22,15 @@ export type AuthenticatedTaskCompositionOptions = {
 
 /**
  * Explicit dependency-injection composition root for the authenticated task
- * boundary. No HTTP server, token issuer, database, provider or runtime is
- * created here; all external adapters must be supplied by the host.
+ * boundary. Durable identity storage and token verification are host-supplied;
+ * no HTTP listener, credential issuer, provider or runtime is activated here.
  */
 export function composeAuthenticatedTaskApi(options: AuthenticatedTaskCompositionOptions): AuthenticatedTaskApi {
-  const directory = new StaticHumanPrincipalDirectory(options.humanPrincipals);
-  const identities = new MobileIdentityService(options.tokenVerifier, directory, options.mobileIdentity);
+  const identities = new MobileIdentityService(
+    options.tokenVerifier,
+    options.principalDirectory,
+    options.mobileIdentity
+  );
   const authorization = new PolicyBackedTaskAuthorizationResolver(
     options.actionPermissions,
     options.resourcePolicies
