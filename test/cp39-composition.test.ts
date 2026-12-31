@@ -20,6 +20,25 @@ const resource = {
   moduleId: "academy", sensitivity: "normal" as const
 };
 
+test("the 21-entry identity catalogue is not treated as 21 mobile human accounts", async () => {
+  const { CHARACTER_MASTER_REGISTRY } = await import("../src/registry/character-master.ts");
+  const governance = CHARACTER_MASTER_REGISTRY.filter(entry => entry.kind === "governance");
+  const agents = CHARACTER_MASTER_REGISTRY.filter(entry => entry.kind === "living-agent");
+  const physical = CHARACTER_MASTER_REGISTRY.filter(entry => entry.kind === "physical-character");
+  assert.equal(CHARACTER_MASTER_REGISTRY.length, 21);
+  assert.equal(governance.length, 2);
+  assert.equal(agents.length, 16);
+  assert.equal(physical.length, 3);
+  assert.equal(agents.every(entry => entry.runtimeStatus === "not_implemented"), true);
+  assert.equal(physical.every(entry => entry.runtimeStatus === "not_an_ai_agent"), true);
+  assert.throws(() => new StaticHumanPrincipalDirectory(
+    physical.map(entry => ({
+      subject: entry.id, kind: "human" as const, roles: ["operator" as const],
+      status: "active" as const, issuer: "character-catalogue"
+    }))
+  ), /invalid_mobile_human_principal_directory_entry/);
+});
+
 test("static mobile directory accepts active human principals and returns defensive copies", async () => {
   const directory = new StaticHumanPrincipalDirectory([founder]);
   const first = await directory.findHumanPrincipal(founder.subject);
