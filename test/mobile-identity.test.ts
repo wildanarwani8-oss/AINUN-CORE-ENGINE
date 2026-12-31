@@ -14,13 +14,13 @@ const founder: Principal = {
   status: "active", issuer: "server-principal-directory"
 };
 
-function service(tokenClaims: VerifiedMobileTokenClaims | null = claims, options: { principal?: Principal } = { principal: founder }) {
-  const { principal } = options;
+function service(tokenClaims: VerifiedMobileTokenClaims | null = claims, principal?: Principal) {
+  const resolvedPrincipal = arguments.length < 2 ? founder : principal;
   const verifier: MobileTokenVerifier = {
     async verify(token) { assert.equal(token, "opaque-mobile-credential"); return tokenClaims; }
   };
   const directory: MobilePrincipalDirectory = {
-    async findHumanPrincipal(subject) { assert.equal(subject, claims.subject); return principal; }
+    async findHumanPrincipal(subject) { assert.equal(subject, claims.subject); return resolvedPrincipal; }
   };
   return new MobileIdentityService(verifier, directory, {
     issuer: claims.issuer, audience: "ainun-mobile", now: () => now, clockSkewMs: 0
@@ -52,7 +52,7 @@ test("rejects credentials that are not yet valid", async () => {
   await assert.rejects(service({ ...claims, notBefore: now + 1 }).authenticate("opaque-mobile-credential"), (e: unknown) => e instanceof MobileIdentityError && e.code === "mobile_credential_not_yet_valid");
 });
 test("rejects a principal absent from the trusted directory", async () => {
-  await assert.rejects(service(claims, {}).authenticate("opaque-mobile-credential"), (e: unknown) => e instanceof MobileIdentityError && e.code === "mobile_principal_not_found");
+  await assert.rejects(service(claims, undefined).authenticate("opaque-mobile-credential"), (e: unknown) => e instanceof MobileIdentityError && e.code === "mobile_principal_not_found");
 });
 test("rejects suspended principals", async () => {
   await assert.rejects(service(claims, { ...founder, status: "suspended" }).authenticate("opaque-mobile-credential"), (e: unknown) => e instanceof MobileIdentityError && e.code === "mobile_principal_inactive");
