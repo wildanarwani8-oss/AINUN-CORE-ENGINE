@@ -87,7 +87,7 @@ test("policy resolver fails closed for unknown action and unknown resource", () 
     [{ resource: "academy:lesson-01", context: resource }]
   );
   const task = {
-    taskId: "task-02", actor: { id: operator.subject, kind: "human" },
+    taskId: "task-02", actor: { id: operator.subject, kind: "human" as const },
     action: "lesson.prepare", resource: "academy:lesson-01",
     idempotencyKey: "idem-02", risk: "low" as const
   };
