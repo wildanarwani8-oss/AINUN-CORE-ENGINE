@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SqlitePrincipalStore } from "../src/core/sqlite-principal-store.ts";
 import { SqliteHumanPrincipalDirectory } from "../src/core/sqlite-human-principal-directory.ts";
-import { StaticHumanPrincipalDirectory } from "../src/core/principal-directory.ts";
 import type { Principal } from "../src/core/identity.ts";
 
 const founder: Principal = {
@@ -92,14 +91,19 @@ test("directory exposes only active human Founder/operator principals", async ()
     assert.equal(await directory.findHumanPrincipal(operator.subject), undefined);
   }));
 
-test("directory rejects Living Agent and physical-character identities", async () => {
+test("SQLite mobile directory rejects Living Agent and physical-character identities", async () => {
   const { CHARACTER_MASTER_REGISTRY } = await import("../src/registry/character-master.ts");
-  const protectedSubjects = CHARACTER_MASTER_REGISTRY
+  const protectedEntries = CHARACTER_MASTER_REGISTRY
     .filter(entry => entry.kind === "living-agent" || entry.kind === "physical-character" || entry.id === "ainun-core")
     .map(entry => ({
       subject: entry.id, kind: "human" as const, roles: ["operator" as const],
       status: "active" as const, issuer: "test-roster"
     }));
-  assert.throws(() => new StaticHumanPrincipalDirectory(protectedSubjects),
-    /invalid_mobile_human_principal_directory_entry/);
+  await withStore(async store => {
+    for (const principal of protectedEntries) await store.register(principal);
+    const directory = new SqliteHumanPrincipalDirectory(store);
+    for (const principal of protectedEntries) {
+      assert.equal(await directory.findHumanPrincipal(principal.subject), undefined);
+    }
+  });
 });
