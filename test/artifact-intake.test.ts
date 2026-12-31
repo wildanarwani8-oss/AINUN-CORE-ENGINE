@@ -267,6 +267,10 @@ test("CP-33 intake gate stops import and admission when SQLite audit chain is co
     assert.equal(importCalled, false);
     assert.equal(admissionCalled, false);
     assert.equal((await store.listAuditEvents()).length, 1);
+    await assert.rejects(store.recordAdmission({ intakeId: "blocked-intake", handoffId: "blocked-handoff",
+      reviewId: "blocked-review", collaborationId: "blocked-collaboration", fileDigest: "d".repeat(64),
+      byteLength: 512, admittedAt: 35 }), /artifact_intake_audit_integrity_failed/);
+    assert.equal(await store.getByHandoffId("blocked-handoff"), undefined);
     await assert.rejects(store.recordRejection({ eventId: "blocked-event", eventType: "artifact.intake.rejected",
       occurredAt: 40, stage: "trusted_admission", reasonCode: "trusted_admission_failed" }),
       /artifact_intake_audit_integrity_failed/);

@@ -54,7 +54,7 @@ export class InMemoryArtifactIntakeStore implements ArtifactIntakeStore {
       previousHash, eventHash: hashEvent(event, previousHash) });
   }
   async recordAdmission(receipt: ArtifactIntakeReceipt): Promise<{ receipt: ArtifactIntakeReceipt; replayed: boolean }> {
-    const integrity = await this.verifyAuditChain();
+    const integrity = this.verifyAuditChainNow();
     if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
     const byHandoff = this.receipts.get(receipt.handoffId);
     const digestHandoff = this.digestIndex.get(receipt.fileDigest);
@@ -77,7 +77,7 @@ export class InMemoryArtifactIntakeStore implements ArtifactIntakeStore {
     return { receipt: copyReceipt(receipt), replayed: false };
   }
   async recordRejection(event: ArtifactIntakeAuditEvent): Promise<void> {
-    const integrity = await this.verifyAuditChain();
+    const integrity = this.verifyAuditChainNow();
     if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
     this.append(event);
   }
@@ -87,7 +87,7 @@ export class InMemoryArtifactIntakeStore implements ArtifactIntakeStore {
   async listAuditEvents(handoffId?: string): Promise<readonly ArtifactIntakeAuditEvent[]> {
     return this.entries.filter(entry => !handoffId || entry.event.handoffId === handoffId).map(entry => copyEvent(entry.event));
   }
-  async verifyAuditChain(): Promise<AuditChainVerification> {
+  private verifyAuditChainNow(): AuditChainVerification {
     let previousHash = GENESIS_HASH;
     for (let index = 0; index < this.entries.length; index++) {
       const entry = this.entries[index];
@@ -99,6 +99,7 @@ export class InMemoryArtifactIntakeStore implements ArtifactIntakeStore {
     }
     return { valid: true, eventCount: this.entries.length, lastHash: previousHash };
   }
+  async verifyAuditChain(): Promise<AuditChainVerification> { return this.verifyAuditChainNow(); }
 }
 
 /** Durable append-only intake ledger with a tamper-evident SHA-256 audit chain. */
@@ -196,7 +197,7 @@ export class SqliteArtifactIntakeStore implements ArtifactIntakeStore {
   async recordAdmission(receipt: ArtifactIntakeReceipt): Promise<{ receipt: ArtifactIntakeReceipt; replayed: boolean }> {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const integrity = await this.verifyAuditChain();
+      const integrity = this.verifyAuditChainNow();
       if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
       const byHandoff = this.findByHandoff(receipt.handoffId), byDigest = this.findByDigest(receipt.fileDigest);
       if (byHandoff || byDigest) {
@@ -238,7 +239,7 @@ export class SqliteArtifactIntakeStore implements ArtifactIntakeStore {
       : this.db.prepare("SELECT * FROM ainun_artifact_intake_audit ORDER BY event_seq").all()) as Record<string, unknown>[];
     return rows.map(row => this.mapEvent(row));
   }
-  async verifyAuditChain(): Promise<AuditChainVerification> {
+  private verifyAuditChainNow(): AuditChainVerification {
     const rows = this.db.prepare("SELECT * FROM ainun_artifact_intake_audit ORDER BY event_seq").all() as Record<string, unknown>[];
     let previousHash = GENESIS_HASH;
     for (let index = 0; index < rows.length; index++) {
@@ -251,5 +252,6 @@ export class SqliteArtifactIntakeStore implements ArtifactIntakeStore {
     }
     return { valid: true, eventCount: rows.length, lastHash: previousHash };
   }
+  async verifyAuditChain(): Promise<AuditChainVerification> { return this.verifyAuditChainNow(); }
   close(): void { this.db.close(); }
 }

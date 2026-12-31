@@ -33,7 +33,6 @@ on:
       - feat/ainun-cp30-artifact-intake-pipeline
       - feat/ainun-cp31-artifact-intake-ledger
       - feat/ainun-cp32-audit-chain-integrity
-      - feat/ainun-cp33-audit-integrity-gate
   pull_request:
     branches:
       - main
@@ -64,8 +63,6 @@ on:
       - feat/ainun-cp29-trusted-artifact-admission
       - feat/ainun-cp30-artifact-intake-pipeline
       - feat/ainun-cp31-artifact-intake-ledger
-      - feat/ainun-cp32-audit-chain-integrity
-      - feat/ainun-cp33-audit-integrity-gate
   workflow_dispatch:
 
 permissions:
