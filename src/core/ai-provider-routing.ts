@@ -336,16 +336,19 @@ export class AiProviderRouter {
   private readonly candidates: readonly AiModelCapability[];
   private readonly adapters: AiProviderAdapterRegistry;
   private readonly policy: ProviderRoutingPolicy;
-  private readonly audit?: ProviderRoutingAuditSink;
+  private readonly audit: ProviderRoutingAuditSink;
   private readonly now: () => number;
 
   constructor(options: {
     candidates: readonly AiModelCapability[];
     adapters: AiProviderAdapterRegistry;
     policy?: ProviderRoutingPolicy;
-    audit?: ProviderRoutingAuditSink;
+    audit: ProviderRoutingAuditSink;
     now?: () => number;
   }) {
+    if (!options.audit || typeof options.audit.append !== "function") {
+      throw new ProviderRoutingError("provider_route_audit_unavailable");
+    }
     this.candidates = options.candidates.map(candidate => ({
       ...candidate,
       capabilities: [...candidate.capabilities],
@@ -365,8 +368,7 @@ export class AiProviderRouter {
       this.adapters,
       this.now()
     );
-    if (this.audit) {
-      try {
+    try {
         await this.audit.append({
           eventType: plan.selected ? "provider.route.selected" : "provider.route.unavailable",
           requestId: plan.requestId,
@@ -386,9 +388,8 @@ export class AiProviderRouter {
             })),
           occurredAt: this.now()
         });
-      } catch {
-        throw new ProviderRoutingError("provider_route_audit_unavailable");
-      }
+    } catch {
+      throw new ProviderRoutingError("provider_route_audit_unavailable");
     }
     return plan;
   }

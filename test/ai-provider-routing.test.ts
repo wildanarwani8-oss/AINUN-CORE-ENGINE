@@ -246,6 +246,17 @@ test("audit failure blocks returning a provider route", async () => {
   );
 });
 
+test("router refuses construction without a mandatory audit sink", () => {
+  assert.throws(
+    () => new AiProviderRouter({
+      candidates: [candidate()],
+      adapters: setupRegistry("local-mock")
+    } as never),
+    (error: unknown) => error instanceof ProviderRoutingError &&
+      error.code === "provider_route_audit_unavailable"
+  );
+});
+
 test("router does not invoke registered adapters while planning", async () => {
   let invocations = 0;
   const registry = new AiProviderAdapterRegistry();
@@ -255,7 +266,8 @@ test("router does not invoke registered adapters while planning", async () => {
   });
   const router = new AiProviderRouter({
     candidates: [candidate({ providerId: "mock-only" })],
-    adapters: registry
+    adapters: registry,
+    audit: { async append() {} }
   });
   const plan = await router.plan(request());
   assert.equal(plan.selected?.providerId, "mock-only");

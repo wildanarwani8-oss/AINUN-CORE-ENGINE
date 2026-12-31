@@ -56,7 +56,7 @@ on:
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-orchestrator-tool-integration
-      - feat/ainun-cp14-agent-runtime-registry
+      - feat/ainun-cp14-tool-failure-containment
       - feat/ainun-cp15-agent-runtime-registry
       - feat/ainun-cp16-runtime-registry-orchestrator
       - feat/ainun-cp17-agent-workflow-coordination
