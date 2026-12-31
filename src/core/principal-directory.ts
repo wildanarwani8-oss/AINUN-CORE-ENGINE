@@ -1,5 +1,6 @@
 import type { Principal, PrincipalRole } from "./identity.ts";
 import type { MobilePrincipalDirectory } from "./mobile-identity.ts";
+import { findCharacterMasterEntry } from "../registry/character-master.ts";
 
 const mobileHumanRoles = new Set<PrincipalRole>(["founder", "operator"]);
 
@@ -19,7 +20,10 @@ export class StaticHumanPrincipalDirectory implements MobilePrincipalDirectory {
   constructor(entries: readonly Principal[]) {
     const principals = new Map<string, Principal>();
     for (const entry of entries) {
+      const rosterIdentity = entry && validText(entry.subject) ? findCharacterMasterEntry(entry.subject) : undefined;
       if (!entry || !validText(entry.subject) || !validText(entry.issuer) ||
+          rosterIdentity?.kind === "living-agent" || rosterIdentity?.kind === "physical-character" ||
+          rosterIdentity?.id === "ainun-core" ||
           entry.kind !== "human" || entry.status !== "active" ||
           !Array.isArray(entry.roles) || entry.roles.length === 0 ||
           entry.roles.some(role => !mobileHumanRoles.has(role)) ||
