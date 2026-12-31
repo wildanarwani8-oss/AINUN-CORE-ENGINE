@@ -51,3 +51,12 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - The request ID is supplied by the trusted server request context so Founder approval remains bound to the exact request.
 - Living Agents are eligible for runtime registration only through the explicit runtime registry. Physical characters are not AI runtimes or mobile operator identities.
 - No HTTP listener, live mobile login, paid provider, deployment, or production activation is introduced by these checkpoints.
+
+## CP-39 server composition and principal policy
+
+- Adds an explicit dependency-injection composition root joining CP-37 mobile identity, a trusted human-principal directory, a server-owned task authorization policy, and the CP-38 authenticated task API.
+- Mobile directory entries are limited to active human Founder/operator principals; AINUN CEO, Living Agents, FABER service identities, and physical characters cannot be admitted as mobile human principals.
+- Task permissions and resource ownership/module/sensitivity are resolved only from exact server-configured mappings. Unknown actions/resources fail closed.
+- Critical resource policy continues to require Founder authority; World State decision authority remains with FABER.
+- The included static directory is an in-memory/local adapter for deterministic tests, not a production identity database. The token verifier, durable principal directory, policy configuration and task router remain injected dependencies.
+- No HTTP listener, credential issuer, provider activation, live database, deployment, or paid service is introduced.
