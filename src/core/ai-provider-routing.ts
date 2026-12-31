@@ -364,6 +364,11 @@ export class AiProviderRouter {
     this.now = options.now ?? Date.now;
   }
 
+  /** Prevent execution composition from pairing this router with another registry. */
+  usesAdapterRegistry(registry: AiProviderAdapterRegistry): boolean {
+    return this.adapters === registry;
+  }
+
   async plan(request: ProviderRoutingRequest): Promise<ProviderRoutePlan> {
     const plan = planAiProviderRoute(
       this.candidates,

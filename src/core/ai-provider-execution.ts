@@ -114,6 +114,9 @@ export class ProviderExecutionGateway {
         !options.audit || typeof options.audit.append !== "function") {
       throw new ProviderExecutionError("provider_invocation_denied");
     }
+    if (!options.router.usesAdapterRegistry(options.adapters)) {
+      throw new ProviderExecutionError("provider_adapter_unavailable");
+    }
     this.router = options.router;
     this.adapters = options.adapters;
     this.authorizer = options.authorizer;

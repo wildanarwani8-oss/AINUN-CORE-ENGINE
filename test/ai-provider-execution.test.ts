@@ -197,3 +197,20 @@ test("requires trusted authorizer and mandatory audit sink", () => {
     audit: { async append() {} }
   }), ProviderExecutionError);
 });
+
+test("rejects a gateway wired to a different adapter registry than its router", () => {
+  const routingRegistry = new AiProviderAdapterRegistry();
+  routingRegistry.register({ providerId: "local", async invoke() { return "route registry"; } });
+  const invocationRegistry = new AiProviderAdapterRegistry();
+  invocationRegistry.register({ providerId: "local", async invoke() { return "other registry"; } });
+  const router = new AiProviderRouter({
+    candidates: [candidate("local")], adapters: routingRegistry,
+    audit: { async append() {} }, now: () => 1_000
+  });
+  assert.throws(() => new ProviderExecutionGateway({
+    router, adapters: invocationRegistry,
+    authorizer: { async authorize() { return { allowed: true }; } },
+    audit: { async append() {} }
+  }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_adapter_unavailable");
+});
