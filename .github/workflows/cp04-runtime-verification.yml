@@ -1,0 +1,88 @@
+# CP-26 verification covers Founder-approved deliverable packaging, integrity, and durable handoff.
+name: AINUN CORE Runtime Verification
+
+on:
+  push:
+    branches:
+      - feat/ainun-cp04-runtime-integration
+      - feat/ainun-cp05-orchestrator-runtime
+      - feat/ainun-cp06-contract-github-integration
+      - feat/ainun-cp07-persistent-run-storage
+      - feat/ainun-cp08-approval-audit-integration
+      - feat/ainun-cp09-orchestration-audit
+      - feat/ainun-cp10-tool-execution-gateway
+      - feat/ainun-cp11-persistent-capability-store
+      - feat/ainun-cp12-persistent-tool-gateway
+      - feat/ainun-cp13-orchestrator-tool-integration
+      - feat/ainun-cp14-tool-failure-containment
+      - feat/ainun-cp15-agent-runtime-registry
+      - feat/ainun-cp16-runtime-registry-orchestrator
+      - feat/ainun-cp17-agent-workflow-coordination
+      - feat/ainun-cp18-persistent-workflow-store
+      - feat/ainun-cp19-capability-task-routing
+      - feat/ainun-cp20-capability-workflow-routing
+      - feat/ainun-cp21-persistent-capability-binding
+      - feat/ainun-cp22-workflow-result-coordination
+      - feat/ainun-cp23-output-validation-aggregation
+      - feat/ainun-cp24-agent-collaboration-pipeline
+      - feat/ainun-cp25-founder-review-approval
+      - feat/ainun-cp26-deliverable-handoff
+      - feat/ainun-cp27-artifact-export
+      - feat/ainun-cp28-artifact-import-verification
+      - feat/ainun-cp29-trusted-artifact-admission
+      - feat/ainun-cp30-artifact-intake-pipeline
+      - feat/ainun-cp31-artifact-intake-ledger
+      - feat/ainun-cp32-audit-chain-integrity
+  pull_request:
+    branches:
+      - main
+      - feat/ainun-cp05-orchestrator-runtime
+      - feat/ainun-cp06-contract-github-integration
+      - feat/ainun-cp07-persistent-run-storage
+      - feat/ainun-cp08-approval-audit-integration
+      - feat/ainun-cp09-orchestration-audit
+      - feat/ainun-cp10-tool-execution-gateway
+      - feat/ainun-cp11-persistent-capability-store
+      - feat/ainun-cp12-persistent-tool-gateway
+      - feat/ainun-cp13-orchestrator-tool-integration
+      - feat/ainun-cp14-tool-failure-containment
+      - feat/ainun-cp15-agent-runtime-registry
+      - feat/ainun-cp16-runtime-registry-orchestrator
+      - feat/ainun-cp17-agent-workflow-coordination
+      - feat/ainun-cp18-persistent-workflow-store
+      - feat/ainun-cp19-capability-task-routing
+      - feat/ainun-cp20-capability-workflow-routing
+      - feat/ainun-cp21-persistent-capability-binding
+      - feat/ainun-cp22-workflow-result-coordination
+      - feat/ainun-cp23-output-validation-aggregation
+      - feat/ainun-cp24-agent-collaboration-pipeline
+      - feat/ainun-cp25-founder-review-approval
+      - feat/ainun-cp26-deliverable-handoff
+      - feat/ainun-cp27-artifact-export
+      - feat/ainun-cp28-artifact-import-verification
+      - feat/ainun-cp29-trusted-artifact-admission
+      - feat/ainun-cp30-artifact-intake-pipeline
+      - feat/ainun-cp31-artifact-intake-ledger
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-verification:
+    name: Node.js 26 — tests and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Install dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: Run unit and integration tests
+        run: npm test
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
