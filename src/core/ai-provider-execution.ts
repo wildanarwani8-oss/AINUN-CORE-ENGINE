@@ -42,7 +42,7 @@ export type ProviderInvocationAuditEvent = {
   attempt: number;
   occurredAt: number;
   reason?: "permission_missing" | "credentials_unavailable" |
-    "runtime_disabled" | "approval_required" | "adapter_unavailable" | "adapter_failed";
+    "runtime_disabled" | "approval_required" | "authorization_unavailable" | "adapter_unavailable" | "adapter_failed";
 };
 
 export interface ProviderInvocationAuditSink {
@@ -155,6 +155,37 @@ export class ProviderExecutionGateway {
 
     for (const candidate of candidates) {
       attempts += 1;
+      const adapter = this.adapters.get(candidate.providerId);
+      if (!adapter || adapter.providerId !== candidate.providerId ||
+          typeof adapter.invoke !== "function") {
+        await this.record({
+          eventType: "provider.invoke.blocked",
+          requestId: plan.requestId,
+          taskId: plan.taskId,
+          providerId: candidate.providerId,
+          modelId: candidate.modelId,
+          capability: request.capability,
+          attempt: attempts,
+          occurredAt: this.now(),
+          reason: "adapter_unavailable"
+        });
+        throw new ProviderExecutionError("provider_adapter_unavailable");
+      }
+
+      // Persist intent first, then revalidate permission as the final awaited
+      // gate before invoking the adapter. No audit/network await sits between
+      // successful authorization and adapter invocation.
+      await this.record({
+        eventType: "provider.invoke.started",
+        requestId: plan.requestId,
+        taskId: plan.taskId,
+        providerId: candidate.providerId,
+        modelId: candidate.modelId,
+        capability: request.capability,
+        attempt: attempts,
+        occurredAt: this.now()
+      });
+
       let decision: ProviderInvocationDecision;
       try {
         decision = await this.authorizer.authorize({
@@ -166,6 +197,17 @@ export class ProviderExecutionGateway {
           capability: request.capability
         });
       } catch {
+        await this.record({
+          eventType: "provider.invoke.blocked",
+          requestId: plan.requestId,
+          taskId: plan.taskId,
+          providerId: candidate.providerId,
+          modelId: candidate.modelId,
+          capability: request.capability,
+          attempt: attempts,
+          occurredAt: this.now(),
+          reason: "authorization_unavailable"
+        });
         throw new ProviderExecutionError("provider_invocation_denied");
       }
 
@@ -184,34 +226,6 @@ export class ProviderExecutionGateway {
         });
         throw new ProviderExecutionError("provider_invocation_denied");
       }
-
-      const adapter = this.adapters.get(candidate.providerId);
-      if (!adapter || adapter.providerId !== candidate.providerId ||
-          typeof adapter.invoke !== "function") {
-        await this.record({
-          eventType: "provider.invoke.blocked",
-          requestId: plan.requestId,
-          taskId: plan.taskId,
-          providerId: candidate.providerId,
-          modelId: candidate.modelId,
-          capability: request.capability,
-          attempt: attempts,
-          occurredAt: this.now(),
-          reason: "adapter_unavailable"
-        });
-        throw new ProviderExecutionError("provider_adapter_unavailable");
-      }
-
-      await this.record({
-        eventType: "provider.invoke.started",
-        requestId: plan.requestId,
-        taskId: plan.taskId,
-        providerId: candidate.providerId,
-        modelId: candidate.modelId,
-        capability: request.capability,
-        attempt: attempts,
-        occurredAt: this.now()
-      });
 
       const invocation: ProviderInvocation = {
         requestId: plan.requestId,

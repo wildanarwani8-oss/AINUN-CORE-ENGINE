@@ -92,6 +92,7 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 
 - Adds a server-composed execution gateway that consumes fresh CP-42 route plans and rechecks invocation permission immediately before calling a registered adapter.
 - Requires an append-only audit intent before every adapter call and a completion/failure audit after it; audit failure blocks invocation or suppresses returning provider output.
+- Persists the invocation intent before the final trusted authorization recheck; no awaited audit/network operation occurs between a successful recheck and adapter invocation. Authorization service errors are recorded as blocked using a safe reason code.
 - Fallback is opt-in, limited to CP-42 eligible candidates, and attempted only after an adapter failure. Permission denial and adapter unavailability stop execution; no fallback bypasses a failed gate.
 - Audit records contain identifiers and reason codes only, never prompts, input, output, credentials, or internal exception details.
 - Provider output remains untrusted data. The gateway does not interpret model output as instructions or execute it.
