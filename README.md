@@ -79,3 +79,14 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Revocation is terminal; suspended principals may be reactivated, and active principals may be suspended or revoked.
 - Defines a local guest context that is structurally separate from a remote human Principal and carries no remote credential or server role. Local guest use does not grant remote identity or task access.
 - The lifecycle service is an application boundary and must be exposed only behind the trusted authenticated server boundary. It does not create a public HTTP listener, issue tokens, activate providers, deploy services, or change the main branch.
+
+
+## CP-42 external AI provider and model routing boundary
+
+- Adds a vendor-neutral model capability record and adapter contract; the adapter contract is not a provider connection and is never invoked by route planning.
+- Routes only candidates that satisfy requested capabilities, FREE-FIRST cost policy, license and privacy decisions, quality/latency constraints, and independent runtime-readiness checks.
+- Paid models remain blocked unless a trusted server-side policy supplies a current explicit approval reference. Unknown cost, license, privacy, or readiness states fail closed.
+- A model catalogue entry is not a live connection: routing requires approved status, runtime enablement, a registered adapter, credentials, permission, a successful health check, and passing contract tests.
+- Returns an ordered fallback list only from independently eligible candidates; consumers must record why a fallback is used. There is no silent paid fallback.
+- Appends a privacy-minimizing route audit event containing request/task IDs, provider/model IDs, fallback IDs and rejection reason codes; audit failure blocks route planning.
+- CP-42 performs deterministic route planning only. It does not invoke providers, send prompts, configure secrets, rent GPUs, activate paid services, deploy, or modify the main branch.
