@@ -85,14 +85,7 @@ test("approval audit chain detects tampering and refuses further appends", async
     const raw = new DatabaseSync(f.path);
     raw.prepare("UPDATE ainun_approval_audit SET action = ? WHERE event_id = ?").run("repository.delete", issuedEvent.eventId);
     raw.close();
-    const corrupted = new SqliteApprovalStore(f.path);
-    const verification = await corrupted.verifyAuditChain();
-    assert.equal(verification.valid, false);
-    assert.equal(verification.reason, "event_hash_mismatch");
-    await assert.rejects(corrupted.append({ ...issuedEvent, eventId: "event-after-tamper", occurredAt: 2_000 }),
-      /approval_audit_integrity_failed/);
-    assert.equal((await corrupted.listAuditEvents()).length, 1);
-    corrupted.close();
+    assert.throws(() => new SqliteApprovalStore(f.path), /approval_audit_integrity_failed/);
   } finally { f.cleanup(); }
 });
 test("approval audit chain migration backfills legacy events deterministically", async () => {
