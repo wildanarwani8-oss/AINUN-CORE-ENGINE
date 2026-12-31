@@ -43,3 +43,11 @@ RENAISSANCE remains a read-only reference. Its Founder-only API contracts are no
 ## CP-07 persistence boundary
 
 The SQLite RunStore creates only its own `ainun_runs` table and indexes in the caller-supplied local database file. It enforces unique run and idempotency identifiers and validates lifecycle transitions transactionally. It does not provision a cloud database, connect to RENAISSANCE data, or store Founder approvals or audit events.
+
+## CP-37/CP-38 identity and task boundary
+
+- CP-37 verifies mobile credentials through an injected trusted verifier and resolves an active human principal from the server-side directory. It does not issue tokens or activate a provider.
+- CP-38 adds a provider-neutral application-level task API. It derives the task actor from the authenticated human principal, resolves authorization context through trusted server policy, and delegates execution to the existing capability router and orchestrator.
+- The request ID is supplied by the trusted server request context so Founder approval remains bound to the exact request.
+- Living Agents are eligible for runtime registration only through the explicit runtime registry. Physical characters are not AI runtimes or mobile operator identities.
+- No HTTP listener, live mobile login, paid provider, deployment, or production activation is introduced by these checkpoints.
