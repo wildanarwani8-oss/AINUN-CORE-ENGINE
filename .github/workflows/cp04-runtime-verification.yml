@@ -86,6 +86,7 @@ on:
       - feat/ainun-cp39-server-composition-policy
       - feat/ainun-cp40-persistent-human-directory
       - feat/ainun-cp42-ai-provider-routing
+      - feat/ainun-cp43-provider-execution-boundary
   workflow_dispatch:
 
 permissions:
