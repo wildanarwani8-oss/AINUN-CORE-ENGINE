@@ -123,7 +123,7 @@ export class MobileIdentityService {
     if (claims.issuer !== this.issuer) {
       throw new MobileIdentityError("mobile_credential_issuer_invalid");
     }
-    const audiences = Array.isArray(claims.audience) ? claims.audience : [claims.audience];
+    const audiences = typeof claims.audience === "string" ? [claims.audience] : [...claims.audience];
     if (!audiences.includes(this.audience)) {
       throw new MobileIdentityError("mobile_credential_audience_invalid");
     }
