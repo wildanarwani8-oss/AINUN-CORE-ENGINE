@@ -42,6 +42,7 @@ on:
       - feat/ainun-cp39-server-composition-policy
       - feat/ainun-cp40-persistent-human-directory
       - feat/ainun-cp41-principal-lifecycle-audit
+      - feat/ainun-cp42-ai-provider-routing
   pull_request:
     branches:
       - main
@@ -54,7 +55,7 @@ on:
       - feat/ainun-cp11-persistent-capability-store
       - feat/ainun-cp12-persistent-tool-gateway
       - feat/ainun-cp13-orchestrator-tool-integration
-      - feat/ainun-cp14-tool-failure-containment
+      - feat/ainun-cp14-agent-runtime-registry
       - feat/ainun-cp15-agent-runtime-registry
       - feat/ainun-cp16-runtime-registry-orchestrator
       - feat/ainun-cp17-agent-workflow-coordination
@@ -81,6 +82,7 @@ on:
       - feat/ainun-cp38-authenticated-task-api
       - feat/ainun-cp39-server-composition-policy
       - feat/ainun-cp40-persistent-human-directory
+      - feat/ainun-cp42-ai-provider-routing
   workflow_dispatch:
 
 permissions:
