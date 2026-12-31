@@ -111,9 +111,9 @@ export class MobileIdentityService {
       !validTimestamp(claims.issuedAt) ||
       !validTimestamp(claims.expiresAt) ||
       (claims.notBefore !== undefined && !validTimestamp(claims.notBefore)) ||
-      (Array.isArray(claims.audience)
-        ? claims.audience.length === 0 || claims.audience.some((item) => !validText(item))
-        : !validText(claims.audience))
+      (typeof claims.audience === "string"
+        ? !validText(claims.audience)
+        : claims.audience.length === 0 || claims.audience.some((item) => !validText(item)))
     ) {
       throw new MobileIdentityError("mobile_credential_invalid");
     }
