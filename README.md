@@ -68,3 +68,14 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - The SQLite mobile adapter exposes only active human Founder/operator records; Living Agents, AINUN CEO, FABER service identities, and physical characters remain excluded.
 - The store does not authenticate callers, issue credentials, grant permissions, start an HTTP listener, activate providers, or deploy services.
 - Database path, trusted provisioning, backups, and lifecycle remain host responsibilities; no live account database is provisioned by this checkpoint.
+
+
+## CP-41 principal lifecycle governance and audit
+
+- Adds a Founder-governed lifecycle service for principal registration and status transitions; only the configured active human Founder may provision, suspend, reactivate, or revoke non-Founder principals.
+- Keeps the Founder identity and Founder role immutable through the lifecycle service; Founder bootstrap remains a separate trusted provisioning responsibility.
+- Records lifecycle requests, successful changes, failures, and denied operations in an append-only SQLite audit ledger with sequence numbers and a SHA-256 hash chain.
+- Audit intent must be persisted before a principal mutation is attempted; if the audit sink is unavailable, the lifecycle operation fails closed without changing the principal store.
+- Revocation is terminal; suspended principals may be reactivated, and active principals may be suspended or revoked.
+- Defines a local guest context that is structurally separate from a remote human Principal and carries no remote credential or server role. Local guest use does not grant remote identity or task access.
+- The lifecycle service is an application boundary and must be exposed only behind the trusted authenticated server boundary. It does not create a public HTTP listener, issue tokens, activate providers, deploy services, or change the main branch.

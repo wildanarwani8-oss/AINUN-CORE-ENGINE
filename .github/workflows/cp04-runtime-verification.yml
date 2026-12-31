@@ -41,6 +41,7 @@ on:
       - feat/ainun-cp38-authenticated-task-api
       - feat/ainun-cp39-server-composition-policy
       - feat/ainun-cp40-persistent-human-directory
+      - feat/ainun-cp41-principal-lifecycle-audit
   pull_request:
     branches:
       - main
@@ -79,6 +80,7 @@ on:
       - feat/ainun-cp37-mobile-identity-boundary
       - feat/ainun-cp38-authenticated-task-api
       - feat/ainun-cp39-server-composition-policy
+      - feat/ainun-cp40-persistent-human-directory
   workflow_dispatch:
 
 permissions:
