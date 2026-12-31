@@ -121,6 +121,34 @@ test("maps identity adapter failures to a safe authentication error", async () =
   assert.equal(fixture.captured(), undefined);
 });
 
+test("rejects an agent principal at the human mobile task boundary", async () => {
+  const agent: Principal = { ...founder, kind: "agent", roles: ["agent"] };
+  const fixture = setup({
+    identity: { async authenticate() { return agent; } }
+  });
+  await assert.rejects(
+    fixture.api.submit({ requestId: "server-request-agent" }, command),
+    (error: unknown) => error instanceof AuthenticatedTaskApiError && error.code === "authentication_failed"
+  );
+  assert.equal(fixture.captured(), undefined);
+});
+
+test("rejects malformed task fields before identity lookup", async () => {
+  let called = false;
+  const fixture = setup({
+    identity: { async authenticate() { called = true; return founder; } }
+  });
+  const malformed = {
+    ...command,
+    task: { ...command.task, risk: "unrecognized" }
+  } as unknown as AuthenticatedTaskCommand;
+  await assert.rejects(
+    fixture.api.submit({ requestId: "server-request-malformed" }, malformed),
+    (error: unknown) => error instanceof AuthenticatedTaskApiError && error.code === "invalid_request"
+  );
+  assert.equal(called, false);
+});
+
 test("resolves authorization on the server and fails closed when policy context is unavailable", async () => {
   const fixture = setup({
     resolver: { async resolve() { throw new Error("private policy details"); } }
