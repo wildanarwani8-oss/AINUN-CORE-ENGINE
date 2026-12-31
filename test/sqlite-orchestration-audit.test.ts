@@ -90,3 +90,66 @@ test("runtime failure is audited with a redacted reason", async () => {
     sink.close();
   } finally { rmSync(temp.directory, { recursive: true, force: true }); }
 });
+
+
+test("orchestration audit chain detects tampering and refuses further appends", async () => {
+  const temp = tempDb();
+  try {
+    const sink = new SqliteOrchestrationAuditSink(temp.path);
+    await sink.append({
+      eventId: "cp34-event-1", eventType: "run.accepted", requestId: "cp34-request",
+      taskId: "cp34-task", actorId: "ainun-core", action: "agent.assign",
+      resource: "module:research", agentId: "plato", occurredAt: 100
+    });
+    assert.equal((await sink.verifyAuditChain()).valid, true);
+    sink.close();
+
+    const raw = new (await import("node:sqlite")).DatabaseSync(temp.path);
+    raw.prepare("UPDATE ainun_orchestration_audit SET action = ? WHERE event_id = ?").run("repository.delete", "cp34-event-1");
+    raw.close();
+
+    const corrupted = new SqliteOrchestrationAuditSink(temp.path);
+    const verification = await corrupted.verifyAuditChain();
+    assert.equal(verification.valid, false);
+    assert.equal(verification.reason, "event_hash_mismatch");
+    await assert.rejects(corrupted.append({
+      eventId: "cp34-event-2", eventType: "run.failed", requestId: "cp34-request",
+      taskId: "cp34-task", actorId: "ainun-core", action: "agent.assign",
+      resource: "module:research", agentId: "plato", occurredAt: 101
+    }), /orchestration_audit_integrity_failed/);
+    assert.equal((await corrupted.listEvents()).length, 1);
+    corrupted.close();
+  } finally { rmSync(temp.directory, { recursive: true, force: true }); }
+});
+
+test("orchestration audit chain migration backfills legacy events deterministically", async () => {
+  const temp = tempDb();
+  try {
+    const legacy = new (await import("node:sqlite")).DatabaseSync(temp.path);
+    legacy.exec(`
+      CREATE TABLE ainun_orchestration_audit (
+        event_id TEXT PRIMARY KEY,
+        event_type TEXT NOT NULL CHECK (event_type IN (
+          'request.denied','run.accepted','run.queued','run.running','run.succeeded','run.failed'
+        )),
+        request_id TEXT NOT NULL, task_id TEXT NOT NULL, actor_id TEXT NOT NULL,
+        action TEXT NOT NULL, resource TEXT NOT NULL, agent_id TEXT NOT NULL,
+        occurred_at INTEGER NOT NULL, run_id TEXT, reason TEXT
+      );
+    `);
+    const insert = legacy.prepare(`INSERT INTO ainun_orchestration_audit
+      (event_id,event_type,request_id,task_id,actor_id,action,resource,agent_id,occurred_at,run_id,reason)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+    insert.run("legacy-b", "run.queued", "req", "task", "ainun-core", "agent.assign", "module:x", "plato", 200, "run", null);
+    insert.run("legacy-a", "run.accepted", "req", "task", "ainun-core", "agent.assign", "module:x", "plato", 100, "run", null);
+    legacy.close();
+
+    const migrated = new SqliteOrchestrationAuditSink(temp.path);
+    const events = await migrated.listEvents();
+    assert.deepEqual(events.map(event => event.eventId), ["legacy-a", "legacy-b"]);
+    const verification = await migrated.verifyAuditChain();
+    assert.equal(verification.valid, true);
+    assert.equal(verification.eventCount, 2);
+    migrated.close();
+  } finally { rmSync(temp.directory, { recursive: true, force: true }); }
+});
