@@ -64,6 +64,10 @@ export class AiProviderAdapterRegistry {
     return this.adapters.has(providerId);
   }
 
+  get(providerId: string): AiProviderAdapter | undefined {
+    return this.adapters.get(providerId);
+  }
+
   listProviderIds(): readonly string[] {
     return [...this.adapters.keys()].sort();
   }

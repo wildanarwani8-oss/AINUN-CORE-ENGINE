@@ -132,6 +132,8 @@ export class ProviderExecutionGateway {
   async execute(request: ProviderExecutionRequest): Promise<ProviderExecutionResult> {
     const now = this.now();
     if (!request || !request.route ||
+        !Array.isArray(request.route.requiredCapabilities) ||
+        request.route.requiredCapabilities.length === 0 ||
         typeof request.capability !== "string" || !request.capability.trim() ||
         !request.route.requiredCapabilities.includes(request.capability) ||
         !request.input || typeof request.input !== "object" || Array.isArray(request.input) ||
