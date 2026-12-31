@@ -1,6 +1,5 @@
 import type { TaskRequest } from "./contracts.ts";
 import type { AuthorizationRequest, Principal } from "./identity.ts";
-import type { MobileIdentityService } from "./mobile-identity.ts";
 import type { OrchestrationRequest, RunRecord } from "./orchestrator.ts";
 
 export type AuthenticatedTaskRequestContext = {
@@ -116,6 +115,12 @@ export class AuthenticatedTaskApi {
     try {
       principal = await this.identities.authenticate(command.credential);
     } catch {
+      throw new AuthenticatedTaskApiError("authentication_failed");
+    }
+
+    if (!principal || principal.kind !== "human" || principal.status !== "active" ||
+        !validText(principal.subject) || !validText(principal.issuer) ||
+        !Array.isArray(principal.roles) || principal.roles.length === 0) {
       throw new AuthenticatedTaskApiError("authentication_failed");
     }
 
