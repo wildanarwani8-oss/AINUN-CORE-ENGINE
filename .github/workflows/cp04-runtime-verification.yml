@@ -43,10 +43,13 @@ on:
       - feat/ainun-cp40-persistent-human-directory
       - feat/ainun-cp41-principal-lifecycle-audit
       - feat/ainun-cp42-ai-provider-routing
+      - feat/ainun-cp43-provider-execution-boundary
+      - feat/ainun-cp43-1-authorization-audit-closure
   pull_request:
     branches:
       - main
       - feat/ainun-cp41-principal-lifecycle-audit
+      - feat/ainun-cp42-ai-provider-routing
       - feat/ainun-cp05-orchestrator-runtime
       - feat/ainun-cp06-contract-github-integration
       - feat/ainun-cp07-persistent-run-storage
@@ -73,7 +76,7 @@ on:
       - feat/ainun-cp28-artifact-import-verification
       - feat/ainun-cp29-trusted-artifact-admission
       - feat/ainun-cp30-artifact-intake-pipeline
-      - feat/ainun-cp31-artifact-intake-ledger
+      - feat/ainun-cp31-audit-chain-integrity
       - feat/ainun-cp32-audit-chain-integrity
       - feat/ainun-cp33-audit-integrity-gate
       - feat/ainun-cp34-orchestration-audit-chain
@@ -84,6 +87,7 @@ on:
       - feat/ainun-cp39-server-composition-policy
       - feat/ainun-cp40-persistent-human-directory
       - feat/ainun-cp42-ai-provider-routing
+      - feat/ainun-cp43-provider-execution-boundary
   workflow_dispatch:
 
 permissions:

@@ -64,6 +64,10 @@ export class AiProviderAdapterRegistry {
     return this.adapters.has(providerId);
   }
 
+  get(providerId: string): AiProviderAdapter | undefined {
+    return this.adapters.get(providerId);
+  }
+
   listProviderIds(): readonly string[] {
     return [...this.adapters.keys()].sort();
   }
@@ -358,6 +362,11 @@ export class AiProviderRouter {
     this.policy = options.policy ?? {};
     this.audit = options.audit;
     this.now = options.now ?? Date.now;
+  }
+
+  /** Prevent execution composition from pairing this router with another registry. */
+  usesAdapterRegistry(registry: AiProviderAdapterRegistry): boolean {
+    return this.adapters === registry;
   }
 
   async plan(request: ProviderRoutingRequest): Promise<ProviderRoutePlan> {

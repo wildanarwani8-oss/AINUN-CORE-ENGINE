@@ -67,8 +67,6 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Injects the mobile principal directory into the composition root instead of constructing an in-memory account list inside it.
 - The SQLite mobile adapter exposes only active human Founder/operator records; Living Agents, AINUN CEO, FABER service identities, and physical characters remain excluded.
 - The store does not authenticate callers, issue credentials, grant permissions, start an HTTP listener, activate providers, or deploy services.
-- Database path, trusted provisioning, backups, and lifecycle remain host responsibilities; no live account database is provisioned by this checkpoint.
-
 
 ## CP-41 principal lifecycle governance and audit
 
@@ -80,13 +78,22 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Defines a local guest context that is structurally separate from a remote human Principal and carries no remote credential or server role. Local guest use does not grant remote identity or task access.
 - The lifecycle service is an application boundary and must be exposed only behind the trusted authenticated server boundary. It does not create a public HTTP listener, issue tokens, activate providers, deploy services, or change the main branch.
 
-
 ## CP-42 external AI provider and model routing boundary
 
 - Adds a vendor-neutral model capability record and adapter contract; the adapter contract is not a provider connection and is never invoked by route planning.
 - Routes only candidates that satisfy requested capabilities, FREE-FIRST cost policy, license and privacy decisions, quality/latency constraints, and independent runtime-readiness checks.
 - Paid models remain blocked unless a trusted server-side policy supplies a current explicit approval reference. Unknown cost, license, privacy, or readiness states fail closed.
 - A model catalogue entry is not a live connection: routing requires approved status, runtime enablement, a registered adapter, credentials, permission, a successful health check, and passing contract tests.
-- Returns an ordered fallback list only from independently eligible candidates; consumers must record why a fallback is used. There is no silent paid fallback.
+- Returns an ordered fallback list only from independently eligible candidates; consumers must record why they use one. There is no silent paid fallback.
 - Appends a privacy-minimizing route audit event containing request/task IDs, provider/model IDs, fallback IDs and rejection reason codes; audit failure blocks route planning.
 - CP-42 performs deterministic route planning only. It does not invoke providers, send prompts, configure secrets, rent GPUs, activate paid services, deploy, or modify the main branch.
+
+## CP-43 controlled provider invocation boundary
+
+- Adds a server-composed execution gateway that consumes fresh CP-42 route plans and rechecks invocation permission immediately before calling a registered adapter.
+- Requires an append-only audit intent before every adapter call and a completion/failure audit after it; audit failure blocks invocation or suppresses returning provider output.
+- Persists the invocation intent before the final trusted authorization recheck; no awaited audit/network operation occurs between a successful recheck and adapter invocation. Authorization service errors are recorded as blocked using a safe reason code.
+- Fallback is opt-in, limited to CP-42 eligible candidates, and attempted only after an adapter failure. Permission denial and adapter unavailability stop execution; no fallback bypasses a failed gate.
+- Audit records contain identifiers and reason codes only, never prompts, input, output, credentials, or internal exception details.
+- Provider output remains untrusted data. The gateway does not interpret model output as instructions or execute it.
+- Adds only injected/mock adapter execution tests. No live external provider, network integration, API key, paid provider, service activation, deployment, or main-branch change is included.

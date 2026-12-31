@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  AiProviderAdapterRegistry,
+  AiProviderRouter,
+  type AiModelCapability
+} from "../src/core/ai-provider-routing.ts";
+import {
+  ProviderExecutionError,
+  ProviderExecutionGateway,
+  type ProviderInvocationAuditEvent
+} from "../src/core/ai-provider-execution.ts";
+
+const ready = {
+  approved: true, runtimeEnabled: true, credentialsAvailable: true,
+  permissionGranted: true, healthCheckPassed: true, contractTestsPassed: true
+};
+
+function candidate(providerId: string, overrides: Partial<AiModelCapability> = {}): AiModelCapability {
+  return {
+    providerId, modelId: `${providerId}-model`,
+    capabilities: ["text.generation"], qualityScore: 80, latencyMs: 200,
+    availabilityScore: 95, costClass: "free", licenseDecision: "ALLOW",
+    privacyDecision: "ALLOW", status: "approved", runtimeEnabled: true,
+    readiness: { ...ready }, ...overrides
+  };
+}
+
+function routeRequest() {
+  return { requestId: "cp43-request-1", taskId: "cp43-task-1", requiredCapabilities: ["text.generation"] };
+}
+
+function setup(options: {
+  candidates?: AiModelCapability[];
+  invoke?: (providerId: string) => (input: unknown) => Promise<unknown>;
+  authorize?: () => Promise<{ allowed: true } | { allowed: false; reason: "permission_missing" }>;
+  audit?: (event: ProviderInvocationAuditEvent) => Promise<void>;
+} = {}) {
+  const registry = new AiProviderAdapterRegistry();
+  for (const item of options.candidates ?? [candidate("local")]) {
+    registry.register({
+      providerId: item.providerId,
+      async invoke(input) {
+        return options.invoke ? options.invoke(item.providerId)(input) : { ok: true };
+      }
+    });
+  }
+  const router = new AiProviderRouter({
+    candidates: options.candidates ?? [candidate("local")],
+    adapters: registry,
+    audit: { async append() {} },
+    now: () => 1_000
+  });
+  const events: ProviderInvocationAuditEvent[] = [];
+  const gateway = new ProviderExecutionGateway({
+    router, adapters: registry,
+    authorizer: {
+      async authorize() {
+        return options.authorize ? options.authorize() : { allowed: true };
+      }
+    },
+    audit: {
+      async append(event) {
+        if (options.audit) await options.audit(event);
+        events.push(event);
+      }
+    },
+    now: () => 1_000
+  });
+  return { gateway, events, registry };
+}
+
+const request = {
+  route: routeRequest(),
+  capability: "text.generation",
+  input: { prompt: "hello" },
+  fallback: "disabled" as const
+};
+
+test("invokes only the selected registered adapter after permission and audit intent", async () => {
+  const order: string[] = [];
+  const { gateway, events } = setup({
+    invoke: () => async () => { order.push("invoke"); return "result"; },
+    authorize: async () => { order.push("authorize"); return { allowed: true }; },
+    audit: async event => { if (event.eventType === "provider.invoke.started") order.push("audit"); }
+  });
+  const result = await gateway.execute(request);
+  assert.equal(result.output, "result");
+  assert.equal(result.providerId, "local");
+  assert.deepEqual(order, ["audit", "authorize", "invoke"]);
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.succeeded"
+  ]);
+});
+
+test("does not invoke when the trusted authorizer denies permission", async () => {
+  let invoked = false;
+  const { gateway, events } = setup({
+    invoke: () => async () => { invoked = true; return "no"; },
+    authorize: async () => ({ allowed: false, reason: "permission_missing" })
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_invocation_denied");
+  assert.equal(invoked, false);
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.blocked"
+  ]);
+});
+
+test("records an authorization service error as blocked and never invokes", async () => {
+  let invoked = false;
+  const { gateway, events } = setup({
+    authorize: async () => { throw new Error("private authorization service detail"); },
+    invoke: () => async () => { invoked = true; return "no"; }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_invocation_denied");
+  assert.equal(invoked, false);
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.blocked"
+  ]);
+  assert.equal(events[1]?.reason, "authorization_unavailable");
+  assert.ok(events.every(event => !("input" in event) && !("output" in event)));
+});
+
+test("does not invoke when the pre-invocation audit cannot be persisted", async () => {
+  let invoked = false;
+  const { gateway } = setup({
+    invoke: () => async () => { invoked = true; return "no"; },
+    audit: async event => {
+      if (event.eventType === "provider.invoke.started") throw new Error("audit offline");
+    }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_audit_unavailable");
+  assert.equal(invoked, false);
+});
+
+test("fails closed when no eligible route exists", async () => {
+  const { gateway } = setup({ candidates: [candidate("blocked", { costClass: "unknown" })] });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_route_unavailable");
+});
+
+test("fallback is never attempted unless explicitly enabled", async () => {
+  const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
+  let calls = 0;
+  const { gateway, events } = setup({
+    candidates,
+    invoke: () => async () => { calls += 1; throw new Error("provider failed"); }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_failed");
+  assert.equal(calls, 1);
+  assert.deepEqual(events.map(event => event.providerId), ["first", "first"]);
+});
+
+test("explicit eligible fallback is audited and used after adapter failure", async () => {
+  const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
+  const { gateway, events } = setup({
+    candidates,
+    invoke: providerId => async () => {
+      if (providerId === "first") throw new Error("private provider detail");
+      return "fallback-result";
+    }
+  });
+  const result = await gateway.execute({ ...request, fallback: "eligible" });
+  assert.equal(result.providerId, "second");
+  assert.equal(result.attempts, 2);
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.failed",
+    "provider.invoke.started", "provider.invoke.succeeded"
+  ]);
+  assert.ok(events.every(event => !("input" in event) && !("output" in event)));
+});
+
+test("does not bypass a denied permission by trying a fallback", async () => {
+  const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
+  let calls = 0;
+  const { gateway } = setup({
+    candidates,
+    authorize: async () => ({ allowed: false, reason: "permission_missing" }),
+    invoke: () => async () => { calls += 1; return "no"; }
+  });
+  await assert.rejects(gateway.execute({ ...request, fallback: "eligible" }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_invocation_denied");
+  assert.equal(calls, 0);
+});
+
+test("does not return provider output when the completion audit fails", async () => {
+  const { gateway } = setup({
+    audit: async event => {
+      if (event.eventType === "provider.invoke.succeeded") throw new Error("audit offline");
+    }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_audit_unavailable");
+});
+
+test("validates capability, input and fallback mode before route planning", async () => {
+  const { gateway } = setup();
+  await assert.rejects(gateway.execute({ ...request, capability: "image.generation" }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "invalid_provider_execution_request");
+  await assert.rejects(gateway.execute({ ...request, input: [] as unknown as Record<string, unknown> }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "invalid_provider_execution_request");
+  await assert.rejects(gateway.execute({ ...request, fallback: "automatic" as "disabled" }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "invalid_provider_execution_request");
+});
+
+test("requires trusted authorizer and mandatory audit sink", () => {
+  const registry = new AiProviderAdapterRegistry();
+  assert.throws(() => new ProviderExecutionGateway({
+    router: new AiProviderRouter({ candidates: [], adapters: registry, audit: { async append() {} } }),
+    adapters: registry,
+    authorizer: undefined as never,
+    audit: { async append() {} }
+  }), ProviderExecutionError);
+});
+
+test("rejects a gateway wired to a different adapter registry than its router", () => {
+  const routingRegistry = new AiProviderAdapterRegistry();
+  routingRegistry.register({ providerId: "local", async invoke() { return "route registry"; } });
+  const invocationRegistry = new AiProviderAdapterRegistry();
+  invocationRegistry.register({ providerId: "local", async invoke() { return "other registry"; } });
+  const router = new AiProviderRouter({
+    candidates: [candidate("local")], adapters: routingRegistry,
+    audit: { async append() {} }, now: () => 1_000
+  });
+  assert.throws(() => new ProviderExecutionGateway({
+    router, adapters: invocationRegistry,
+    authorizer: { async authorize() { return { allowed: true }; } },
+    audit: { async append() {} }
+  }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_adapter_unavailable");
+});
