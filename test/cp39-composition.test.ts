@@ -74,7 +74,7 @@ test("policy resolver derives permission and sensitivity from exact server mappi
     [{ resource: "academy:lesson-01", context: resource }]
   );
   const result = resolver.resolve(founder, {
-    taskId: "task-01", actor: { id: founder.subject, kind: "human" },
+    taskId: "task-01", actor: { id: founder.subject, kind: "human" as const },
     action: "lesson.prepare", resource: "academy:lesson-01",
     idempotencyKey: "idem-01", risk: "low"
   });
@@ -103,7 +103,7 @@ test("policy resolver enforces Founder-only critical resources", () => {
     [{ resource: "governance:critical", context: { ...resource, sensitivity: "critical" } }]
   );
   const task = {
-    taskId: "task-03", actor: { id: operator.subject, kind: "human" },
+    taskId: "task-03", actor: { id: operator.subject, kind: "human" as const },
     action: "lesson.prepare", resource: "governance:critical",
     idempotencyKey: "idem-03", risk: "low" as const
   };
