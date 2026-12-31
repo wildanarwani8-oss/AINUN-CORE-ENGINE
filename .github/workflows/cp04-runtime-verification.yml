@@ -36,6 +36,7 @@ on:
       - feat/ainun-cp33-audit-integrity-gate
       - feat/ainun-cp34-orchestration-audit-chain
       - feat/ainun-cp35-approval-audit-chain
+      - feat/ainun-cp36-audit-startup-integrity
   pull_request:
     branches:
       - main
@@ -70,6 +71,7 @@ on:
       - feat/ainun-cp33-audit-integrity-gate
       - feat/ainun-cp34-orchestration-audit-chain
       - feat/ainun-cp35-approval-audit-chain
+      - feat/ainun-cp36-audit-startup-integrity
   workflow_dispatch:
 
 permissions:
