@@ -81,12 +81,13 @@ test("invokes only the selected registered adapter after permission and audit in
   const order: string[] = [];
   const { gateway, events } = setup({
     invoke: () => async () => { order.push("invoke"); return "result"; },
+    authorize: async () => { order.push("authorize"); return { allowed: true }; },
     audit: async event => { if (event.eventType === "provider.invoke.started") order.push("audit"); }
   });
   const result = await gateway.execute(request);
   assert.equal(result.output, "result");
   assert.equal(result.providerId, "local");
-  assert.deepEqual(order, ["audit", "invoke"]);
+  assert.deepEqual(order, ["audit", "authorize", "invoke"]);
   assert.deepEqual(events.map(event => event.eventType), [
     "provider.invoke.started", "provider.invoke.succeeded"
   ]);
@@ -101,7 +102,25 @@ test("does not invoke when the trusted authorizer denies permission", async () =
   await assert.rejects(gateway.execute(request), (error: unknown) =>
     error instanceof ProviderExecutionError && error.code === "provider_invocation_denied");
   assert.equal(invoked, false);
-  assert.equal(events[0]?.eventType, "provider.invoke.blocked");
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.blocked"
+  ]);
+});
+
+test("records an authorization service error as blocked and never invokes", async () => {
+  let invoked = false;
+  const { gateway, events } = setup({
+    authorize: async () => { throw new Error("private authorization service detail"); },
+    invoke: () => async () => { invoked = true; return "no"; }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_invocation_denied");
+  assert.equal(invoked, false);
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.blocked"
+  ]);
+  assert.equal(events[1]?.reason, "authorization_unavailable");
+  assert.ok(events.every(event => !("input" in event) && !("output" in event)));
 });
 
 test("does not invoke when the pre-invocation audit cannot be persisted", async () => {
