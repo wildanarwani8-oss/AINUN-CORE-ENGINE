@@ -54,6 +54,8 @@ export class InMemoryArtifactIntakeStore implements ArtifactIntakeStore {
       previousHash, eventHash: hashEvent(event, previousHash) });
   }
   async recordAdmission(receipt: ArtifactIntakeReceipt): Promise<{ receipt: ArtifactIntakeReceipt; replayed: boolean }> {
+    const integrity = await this.verifyAuditChain();
+    if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
     const byHandoff = this.receipts.get(receipt.handoffId);
     const digestHandoff = this.digestIndex.get(receipt.fileDigest);
     if (byHandoff || digestHandoff) {
@@ -74,7 +76,11 @@ export class InMemoryArtifactIntakeStore implements ArtifactIntakeStore {
       byteLength: receipt.byteLength, intakeId: receipt.intakeId });
     return { receipt: copyReceipt(receipt), replayed: false };
   }
-  async recordRejection(event: ArtifactIntakeAuditEvent): Promise<void> { this.append(event); }
+  async recordRejection(event: ArtifactIntakeAuditEvent): Promise<void> {
+    const integrity = await this.verifyAuditChain();
+    if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
+    this.append(event);
+  }
   async getByHandoffId(handoffId: string): Promise<ArtifactIntakeReceipt | undefined> {
     const value = this.receipts.get(handoffId); return value ? copyReceipt(value) : undefined;
   }
@@ -190,6 +196,8 @@ export class SqliteArtifactIntakeStore implements ArtifactIntakeStore {
   async recordAdmission(receipt: ArtifactIntakeReceipt): Promise<{ receipt: ArtifactIntakeReceipt; replayed: boolean }> {
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      const integrity = await this.verifyAuditChain();
+      if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
       const byHandoff = this.findByHandoff(receipt.handoffId), byDigest = this.findByDigest(receipt.fileDigest);
       if (byHandoff || byDigest) {
         if (!byHandoff || !byDigest || byHandoff.intakeId !== byDigest.intakeId || byHandoff.fileDigest !== receipt.fileDigest || byDigest.handoffId !== receipt.handoffId) throw new Error("artifact_intake_idempotency_conflict");
@@ -206,14 +214,22 @@ export class SqliteArtifactIntakeStore implements ArtifactIntakeStore {
       this.db.exec("COMMIT"); return { receipt: copyReceipt(receipt), replayed: false };
     } catch (error) {
       this.db.exec("ROLLBACK");
-      if (error instanceof Error && error.message === "artifact_intake_idempotency_conflict") throw error;
+      if (error instanceof Error && (error.message === "artifact_intake_idempotency_conflict" || error.message === "artifact_intake_audit_integrity_failed")) throw error;
       throw new Error("artifact_intake_ledger_write_failed");
     }
   }
   async recordRejection(event: ArtifactIntakeAuditEvent): Promise<void> {
     this.db.exec("BEGIN IMMEDIATE");
-    try { this.insertEvent(event); this.db.exec("COMMIT"); }
-    catch { this.db.exec("ROLLBACK"); throw new Error("artifact_intake_ledger_write_failed"); }
+    try {
+      const integrity = await this.verifyAuditChain();
+      if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
+      this.insertEvent(event);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      if (error instanceof Error && error.message === "artifact_intake_audit_integrity_failed") throw error;
+      throw new Error("artifact_intake_ledger_write_failed");
+    }
   }
   async getByHandoffId(handoffId: string): Promise<ArtifactIntakeReceipt | undefined> { return this.findByHandoff(handoffId); }
   async listAuditEvents(handoffId?: string): Promise<readonly ArtifactIntakeAuditEvent[]> {

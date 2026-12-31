@@ -229,3 +229,50 @@ test("CP-31 SQLite audit schema migrates existing events into a deterministic ch
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("CP-33 in-memory ledger refuses writes after audit-chain corruption", async () => {
+  const store = new InMemoryArtifactIntakeStore();
+  await store.recordRejection({ eventId: "memory-event", eventType: "artifact.intake.rejected",
+    occurredAt: 10, stage: "integrity_verification", reasonCode: "integrity_verification_failed" });
+  const internals = store as unknown as { entries: Array<{ event: { occurredAt: number } }> };
+  internals.entries[0].event.occurredAt = 11;
+  await assert.rejects(store.recordRejection({ eventId: "blocked-event", eventType: "artifact.intake.rejected",
+    occurredAt: 20, stage: "trusted_admission", reasonCode: "trusted_admission_failed" }),
+    /artifact_intake_audit_integrity_failed/);
+  assert.equal((await store.listAuditEvents()).length, 1);
+});
+
+test("CP-33 intake gate stops import and admission when SQLite audit chain is corrupt", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "ainun-cp33-gate-"));
+  const path = join(directory, "intake.sqlite");
+  try {
+    const initial = new SqliteArtifactIntakeStore(path);
+    await initial.recordRejection({ eventId: "gate-event", eventType: "artifact.intake.rejected",
+      occurredAt: 10, stage: "integrity_verification", reasonCode: "integrity_verification_failed" });
+    initial.close();
+
+    const tamper = new DatabaseSync(path);
+    tamper.prepare("UPDATE ainun_artifact_intake_audit SET occurred_at=11 WHERE event_id='gate-event'").run();
+    tamper.close();
+
+    const store = new SqliteArtifactIntakeStore(path);
+    let importCalled = false, admissionCalled = false;
+    const service = new ArtifactIntakeService(
+      { importFile: async () => { importCalled = true; return imported; } },
+      { admit: async () => { admissionCalled = true; return admitted; } },
+      store, () => 30
+    );
+    await assert.rejects(service.admitFile("/safe/deliverable.json"), /artifact_intake_audit_integrity_failed/);
+    assert.equal(importCalled, false);
+    assert.equal(admissionCalled, false);
+    assert.equal((await store.listAuditEvents()).length, 1);
+    await assert.rejects(store.recordRejection({ eventId: "blocked-event", eventType: "artifact.intake.rejected",
+      occurredAt: 40, stage: "trusted_admission", reasonCode: "trusted_admission_failed" }),
+      /artifact_intake_audit_integrity_failed/);
+    assert.equal((await store.listAuditEvents()).length, 1);
+    store.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

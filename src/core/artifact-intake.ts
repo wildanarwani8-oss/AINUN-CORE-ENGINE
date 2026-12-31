@@ -60,6 +60,14 @@ export class ArtifactIntakeService {
     if (typeof filePath !== "string" || filePath.trim().length === 0) {
       throw new Error("artifact_intake_invalid_path");
     }
+    let integrity: Awaited<ReturnType<ArtifactIntakeStore["verifyAuditChain"]>>;
+    try {
+      integrity = await this.store.verifyAuditChain();
+    } catch {
+      throw new Error("artifact_intake_audit_unavailable");
+    }
+    if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
+
     let imported: VerifiedArtifactImport;
     try {
       imported = await this.importer.importFile(filePath);
@@ -86,7 +94,7 @@ export class ArtifactIntakeService {
     try {
       stored = await this.store.recordAdmission(receipt);
     } catch (error) {
-      if (error instanceof Error && error.message === "artifact_intake_idempotency_conflict") throw error;
+      if (error instanceof Error && (error.message === "artifact_intake_idempotency_conflict" || error.message === "artifact_intake_audit_integrity_failed")) throw error;
       throw new Error("artifact_intake_audit_unavailable");
     }
     return {
