@@ -37,6 +37,7 @@ on:
       - feat/ainun-cp34-orchestration-audit-chain
       - feat/ainun-cp35-approval-audit-chain
       - feat/ainun-cp36-audit-startup-integrity
+      - feat/ainun-cp37-mobile-identity-boundary
   pull_request:
     branches:
       - main
