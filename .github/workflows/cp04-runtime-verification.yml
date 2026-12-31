@@ -40,6 +40,7 @@ on:
       - feat/ainun-cp37-mobile-identity-boundary
       - feat/ainun-cp38-authenticated-task-api
       - feat/ainun-cp39-server-composition-policy
+      - feat/ainun-cp40-persistent-human-directory
   pull_request:
     branches:
       - main
