@@ -39,6 +39,7 @@ on:
       - feat/ainun-cp36-audit-startup-integrity
       - feat/ainun-cp37-mobile-identity-boundary
       - feat/ainun-cp38-authenticated-task-api
+      - feat/ainun-cp39-server-composition-policy
   pull_request:
     branches:
       - main
@@ -75,6 +76,8 @@ on:
       - feat/ainun-cp35-approval-audit-chain
       - feat/ainun-cp36-audit-startup-integrity
       - feat/ainun-cp37-mobile-identity-boundary
+      - feat/ainun-cp38-authenticated-task-api
+      - feat/ainun-cp39-server-composition-policy
   workflow_dispatch:
 
 permissions:
