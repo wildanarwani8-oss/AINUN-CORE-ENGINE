@@ -222,7 +222,7 @@ export class SqliteArtifactIntakeStore implements ArtifactIntakeStore {
   async recordRejection(event: ArtifactIntakeAuditEvent): Promise<void> {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const integrity = await this.verifyAuditChain();
+      const integrity = this.verifyAuditChainNow();
       if (!integrity.valid) throw new Error("artifact_intake_audit_integrity_failed");
       this.insertEvent(event);
       this.db.exec("COMMIT");
