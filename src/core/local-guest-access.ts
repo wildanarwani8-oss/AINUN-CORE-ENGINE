@@ -1,5 +1,3 @@
-import type { Principal } from "./identity.ts";
-
 /**
  * A local guest is intentionally not a Principal and carries no remote
  * credential, server role, module assignment, or authenticated session.
@@ -20,13 +18,11 @@ export function createLocalGuestContext(): LocalGuestContext {
   };
 }
 
-/** A local guest can never satisfy the remote human-principal boundary. */
-export function isRemoteHumanPrincipal(value: unknown): value is Principal {
+export function isLocalGuestContext(value: unknown): value is LocalGuestContext {
   if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<Principal>;
-  return candidate.kind === "human" &&
-    candidate.status === "active" &&
-    typeof candidate.subject === "string" && candidate.subject.trim().length > 0 &&
-    typeof candidate.issuer === "string" && candidate.issuer.trim().length > 0 &&
-    Array.isArray(candidate.roles) && candidate.roles.length > 0;
+  const candidate = value as Partial<LocalGuestContext>;
+  return candidate.kind === "guest" &&
+    candidate.trustBoundary === "local-only" &&
+    candidate.subject === "local-guest" &&
+    candidate.remoteCredential === null;
 }
