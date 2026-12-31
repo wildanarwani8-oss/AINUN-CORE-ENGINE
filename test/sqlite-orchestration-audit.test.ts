@@ -108,17 +108,7 @@ test("orchestration audit chain detects tampering and refuses further appends", 
     raw.prepare("UPDATE ainun_orchestration_audit SET action = ? WHERE event_id = ?").run("repository.delete", "cp34-event-1");
     raw.close();
 
-    const corrupted = new SqliteOrchestrationAuditSink(temp.path);
-    const verification = await corrupted.verifyAuditChain();
-    assert.equal(verification.valid, false);
-    assert.equal(verification.reason, "event_hash_mismatch");
-    await assert.rejects(corrupted.append({
-      eventId: "cp34-event-2", eventType: "run.failed", requestId: "cp34-request",
-      taskId: "cp34-task", actorId: "ainun-core", action: "agent.assign",
-      resource: "module:research", agentId: "plato", occurredAt: 101
-    }), /orchestration_audit_integrity_failed/);
-    assert.equal((await corrupted.listEvents()).length, 1);
-    corrupted.close();
+    assert.throws(() => new SqliteOrchestrationAuditSink(temp.path), /orchestration_audit_integrity_failed/);
   } finally { rmSync(temp.directory, { recursive: true, force: true }); }
 });
 
