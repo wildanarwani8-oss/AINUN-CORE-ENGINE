@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { SqlitePrincipalStore } from "../src/core/sqlite-principal-store.ts";
 import { SqlitePrincipalLifecycleAuditSink } from "../src/core/sqlite-principal-lifecycle-audit.ts";
 import { PrincipalLifecycleError, PrincipalLifecycleService } from "../src/core/principal-lifecycle.ts";
-import { createLocalGuestContext, isRemoteHumanPrincipal } from "../src/core/local-guest-access.ts";
+import { createLocalGuestContext, isLocalGuestContext } from "../src/core/local-guest-access.ts";
 import type { Principal } from "../src/core/identity.ts";
 
 const founder: Principal = {
@@ -121,6 +121,6 @@ test("local guest context is not a remote human principal and has no remote cred
   assert.equal(guest.kind, "guest");
   assert.equal(guest.trustBoundary, "local-only");
   assert.equal(guest.remoteCredential, null);
-  assert.equal(isRemoteHumanPrincipal(guest), false);
-  assert.equal(isRemoteHumanPrincipal(founder), true);
+  assert.equal(isLocalGuestContext(guest), true);
+  assert.equal(isLocalGuestContext(founder), false);
 });
