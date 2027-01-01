@@ -256,11 +256,16 @@ export class ProviderExecutionGateway {
         throw new ProviderExecutionError("provider_response_invalid");
       }
 
-      await this.record({
-        eventType: "provider.invoke.succeeded", requestId: plan.requestId, taskId: plan.taskId,
-        providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
-        attempt: attempts, occurredAt: this.now()
-      });
+      try {
+        await this.record({
+          eventType: "provider.invoke.succeeded", requestId: plan.requestId, taskId: plan.taskId,
+          providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
+          attempt: attempts, occurredAt: this.now()
+        });
+      } catch (error) {
+        this.circuitBreaker.release(candidate.providerId);
+        throw error;
+      }
       this.circuitBreaker.recordSuccess(candidate.providerId);
       return {
         requestId: plan.requestId, taskId: plan.taskId, providerId: candidate.providerId,
