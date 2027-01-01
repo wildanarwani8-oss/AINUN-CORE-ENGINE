@@ -41,7 +41,11 @@ export class ProviderCircuitBreaker {
     const entry = this.entries.get(providerId);
     if (!entry) return true;
     if (entry.state === "closed") return true;
-    if (entry.state === "half_open") return false;
+    if (entry.state === "half_open") {
+      if (entry.probeInFlight) return false;
+      entry.probeInFlight = true;
+      return true;
+    }
     const now = this.now();
     if (now < (entry.openedAt ?? now) + this.resetTimeoutMs) return false;
     entry.state = "half_open";
