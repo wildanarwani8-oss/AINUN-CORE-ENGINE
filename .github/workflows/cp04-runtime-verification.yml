@@ -46,6 +46,8 @@ on:
       - feat/ainun-cp43-provider-execution-boundary
       - feat/ainun-cp43-1-authorization-audit-closure
       - feat/ainun-cp44-provider-response-contract
+      - feat/ainun-cp45-provider-runtime-reliability
+      - feat/ainun-cp46-provider-circuit-breaker
   pull_request:
     branches:
       - main
@@ -90,6 +92,8 @@ on:
       - feat/ainun-cp42-ai-provider-routing
       - feat/ainun-cp43-provider-execution-boundary
       - feat/ainun-cp44-provider-response-contract
+      - feat/ainun-cp45-provider-runtime-reliability
+      - feat/ainun-cp46-provider-circuit-breaker
   workflow_dispatch:
 
 permissions:
