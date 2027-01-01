@@ -271,3 +271,37 @@ test("rejects a gateway wired to a different adapter registry than its router", 
   }), (error: unknown) =>
     error instanceof ProviderExecutionError && error.code === "provider_adapter_unavailable");
 });
+
+test("fails closed when timeout audit persistence fails and never starts fallback", async () => {
+  const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
+  let calls = 0;
+  const { gateway } = setup({
+    candidates, timeoutMs: 5,
+    invoke: () => async () => {
+      calls += 1;
+      return new Promise(() => {});
+    },
+    audit: async event => {
+      if (event.reason === "adapter_timeout") throw new Error("audit unavailable");
+    }
+  });
+  await assert.rejects(gateway.execute({ ...request, fallback: "eligible" }), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_audit_unavailable");
+  assert.equal(calls, 1);
+});
+
+test("ignores a late adapter result after the invocation deadline", async () => {
+  const { gateway, events } = setup({
+    timeoutMs: 5,
+    invoke: () => async () => new Promise(resolve => {
+      setTimeout(() => resolve(response("late result")), 20);
+    })
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_timeout");
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(events.map(event => event.eventType), [
+    "provider.invoke.started", "provider.invoke.failed"
+  ]);
+  assert.equal(events[1]?.reason, "adapter_timeout");
+});
