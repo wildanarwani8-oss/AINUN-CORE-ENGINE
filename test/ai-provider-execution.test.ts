@@ -11,6 +11,7 @@ import {
   type ProviderInvocationAuditEvent
 } from "../src/core/ai-provider-execution.ts";
 import type { ProviderResponse } from "../src/core/provider-response-contract.ts";
+import { ProviderCircuitBreaker } from "../src/core/provider-circuit-breaker.ts";
 
 const ready = {
   approved: true, runtimeEnabled: true, credentialsAvailable: true,
@@ -41,6 +42,7 @@ function setup(options: {
   authorize?: () => Promise<{ allowed: true } | { allowed: false; reason: "permission_missing" }>;
   audit?: (event: ProviderInvocationAuditEvent) => Promise<void>;
   timeoutMs?: number;
+  circuitBreaker?: ProviderCircuitBreaker;
 } = {}) {
   const registry = new AiProviderAdapterRegistry();
   for (const item of options.candidates ?? [candidate("local")]) {
@@ -66,7 +68,8 @@ function setup(options: {
       events.push(event);
     } },
     now: () => 1_000,
-    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.circuitBreaker ? { circuitBreaker: options.circuitBreaker } : {})
   });
   return { gateway, events, registry };
 }
@@ -304,4 +307,36 @@ test("ignores a late adapter result after the invocation deadline", async () => 
     "provider.invoke.started", "provider.invoke.failed"
   ]);
   assert.equal(events[1]?.reason, "adapter_timeout");
+});
+
+
+test("skips an open provider circuit and uses only explicitly enabled eligible fallback", async () => {
+  const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
+  const breaker = new ProviderCircuitBreaker({ failureThreshold: 1, resetTimeoutMs: 10_000, now: () => 1_000 });
+  let firstCalls = 0;
+  const { gateway, events } = setup({
+    candidates, circuitBreaker: breaker,
+    invoke: providerId => async () => {
+      if (providerId === "first") { firstCalls += 1; throw new Error("provider outage"); }
+      return response("fallback after circuit opened");
+    }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_failed");
+  const result = await gateway.execute({ ...request, fallback: "eligible" });
+  assert.equal(result.providerId, "second");
+  assert.equal(firstCalls, 1);
+  assert.equal(events.some(event => event.reason === "provider_circuit_open"), true);
+});
+
+test("open provider circuit fails closed when fallback is disabled", async () => {
+  const breaker = new ProviderCircuitBreaker({ failureThreshold: 1, resetTimeoutMs: 10_000, now: () => 1_000 });
+  const { gateway } = setup({
+    circuitBreaker: breaker,
+    invoke: () => async () => { throw new Error("outage"); }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_failed");
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_circuit_open");
 });

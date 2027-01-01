@@ -117,3 +117,13 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - On deadline expiry, aborts the invocation, records only the safe `adapter_timeout` audit reason, and returns a typed timeout failure when no explicitly eligible fallback remains.
 - An eligible fallback may be attempted after timeout only when the caller explicitly selects `fallback: "eligible"`; there is no automatic retry of the same provider.
 - Timeout and cancellation tests use deterministic mock adapters. No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-46 provider circuit breaker and recovery
+
+- Adds a provider-scoped circuit breaker with closed, open, and half-open states; the default threshold is three consecutive adapter failures and the default cooldown is 30 seconds.
+- Opens the circuit after repeated adapter failures, timeouts, or invalid provider responses. Authorization denials and audit failures do not count as provider health failures.
+- After cooldown, permits a single half-open probe; a successful validated response closes and resets the circuit, while a failed probe reopens it.
+- Blocks calls to an open provider with the safe audit reason `provider_circuit_open`. It may proceed to another CP-42 eligible candidate only when the execution request explicitly enables `fallback: "eligible"`.
+- Circuit state is in-memory and scoped to an injected breaker instance/process. Multi-worker production deployments require shared coordination; no durable or distributed circuit state is claimed.
+- Adds deterministic state-machine and execution-boundary tests. No live provider, external API, paid service, deployment, or main-branch change is included.

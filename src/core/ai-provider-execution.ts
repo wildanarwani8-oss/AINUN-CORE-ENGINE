@@ -7,6 +7,7 @@ import {
   AiProviderAdapterRegistry,
   type ProviderInvocation
 } from "./ai-provider-routing.ts";
+import { ProviderCircuitBreaker } from "./provider-circuit-breaker.ts";
 import {
   validateProviderResponse,
   type ProviderResponse
@@ -39,7 +40,7 @@ export type ProviderInvocationAuditEvent = {
   occurredAt: number;
   reason?: "permission_missing" | "credentials_unavailable" | "runtime_disabled" |
     "approval_required" | "authorization_unavailable" | "adapter_unavailable" |
-    "adapter_failed" | "adapter_timeout" | "invalid_response";
+    "adapter_failed" | "adapter_timeout" | "invalid_response" | "provider_circuit_open";
 };
 
 export interface ProviderInvocationAuditSink {
@@ -72,7 +73,8 @@ export class ProviderExecutionError extends Error {
     | "provider_adapter_unavailable"
     | "provider_response_invalid"
     | "provider_execution_timeout"
-    | "provider_execution_failed";
+    | "provider_execution_failed"
+    | "provider_circuit_open";
 
   constructor(code: ProviderExecutionError["code"]) {
     super(code);
@@ -89,6 +91,7 @@ export class ProviderExecutionGateway {
   private readonly audit: ProviderInvocationAuditSink;
   private readonly now: () => number;
   private readonly timeoutMs: number;
+  private readonly circuitBreaker: ProviderCircuitBreaker;
 
   constructor(options: {
     router: AiProviderRouter;
@@ -98,6 +101,8 @@ export class ProviderExecutionGateway {
     now?: () => number;
     /** Trusted runtime configuration, not caller-controlled task input. */
     timeoutMs?: number;
+    /** Shared by gateways in one process; inject explicitly for shared lifecycle. */
+    circuitBreaker?: ProviderCircuitBreaker;
   }) {
     if (!options.router || !options.adapters ||
         !options.authorizer || typeof options.authorizer.authorize !== "function" ||
@@ -113,6 +118,7 @@ export class ProviderExecutionGateway {
     this.audit = options.audit;
     this.now = options.now ?? Date.now;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.circuitBreaker = options.circuitBreaker ?? new ProviderCircuitBreaker({ now: this.now });
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000) {
       throw new ProviderExecutionError("invalid_provider_execution_request");
     }
@@ -144,8 +150,18 @@ export class ProviderExecutionGateway {
 
     for (const candidate of candidates) {
       attempts += 1;
+      if (!this.circuitBreaker.tryAcquire(candidate.providerId)) {
+        await this.record({
+          eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
+          providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
+          attempt: attempts, occurredAt: this.now(), reason: "provider_circuit_open"
+        });
+        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        throw new ProviderExecutionError("provider_circuit_open");
+      }
       const adapter = this.adapters.get(candidate.providerId);
       if (!adapter || adapter.providerId !== candidate.providerId || typeof adapter.invoke !== "function") {
+        this.circuitBreaker.release(candidate.providerId);
         await this.record({
           eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
@@ -154,11 +170,16 @@ export class ProviderExecutionGateway {
         throw new ProviderExecutionError("provider_adapter_unavailable");
       }
 
-      await this.record({
+      try {
+        await this.record({
         eventType: "provider.invoke.started", requestId: plan.requestId, taskId: plan.taskId,
         providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
         attempt: attempts, occurredAt: this.now()
-      });
+        });
+      } catch (error) {
+        this.circuitBreaker.release(candidate.providerId);
+        throw error;
+      }
 
       let decision: ProviderInvocationDecision;
       try {
@@ -167,6 +188,7 @@ export class ProviderExecutionGateway {
           modelId: candidate.modelId, costClass: candidate.costClass, capability: request.capability
         });
       } catch {
+        this.circuitBreaker.release(candidate.providerId);
         await this.record({
           eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
@@ -176,6 +198,7 @@ export class ProviderExecutionGateway {
       }
 
       if (!decision || decision.allowed !== true) {
+        this.circuitBreaker.release(candidate.providerId);
         const reason = decision && "reason" in decision ? decision.reason : "permission_missing";
         await this.record({
           eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
@@ -207,6 +230,7 @@ export class ProviderExecutionGateway {
           })
         ]);
       } catch {
+        this.circuitBreaker.recordFailure(candidate.providerId);
         await this.record({
           eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
@@ -222,6 +246,7 @@ export class ProviderExecutionGateway {
       try {
         output = validateProviderResponse(rawOutput);
       } catch {
+        this.circuitBreaker.recordFailure(candidate.providerId);
         await this.record({
           eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
@@ -231,11 +256,17 @@ export class ProviderExecutionGateway {
         throw new ProviderExecutionError("provider_response_invalid");
       }
 
-      await this.record({
-        eventType: "provider.invoke.succeeded", requestId: plan.requestId, taskId: plan.taskId,
-        providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
-        attempt: attempts, occurredAt: this.now()
-      });
+      try {
+        await this.record({
+          eventType: "provider.invoke.succeeded", requestId: plan.requestId, taskId: plan.taskId,
+          providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
+          attempt: attempts, occurredAt: this.now()
+        });
+      } catch (error) {
+        this.circuitBreaker.release(candidate.providerId);
+        throw error;
+      }
+      this.circuitBreaker.recordSuccess(candidate.providerId);
       return {
         requestId: plan.requestId, taskId: plan.taskId, providerId: candidate.providerId,
         modelId: candidate.modelId, attempts, output
