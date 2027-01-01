@@ -168,7 +168,11 @@ export function validateProviderResponse(value: unknown): ProviderResponse {
   try {
     if (!isRecord(value)) throw new ProviderResponseValidationError();
     const status = ownValue(value, "status");
-    const metadata = validateMetadata(Object.hasOwn(value, "metadata") ? ownValue(value, "metadata") : undefined);
+    const hasMetadata = Object.hasOwn(value, "metadata");
+    if (hasMetadata && ownValue(value, "metadata") === undefined) {
+      throw new ProviderResponseValidationError();
+    }
+    const metadata = validateMetadata(hasMetadata ? ownValue(value, "metadata") : undefined);
     let normalized: ProviderResponse;
     if (status === "success") {
       assertKeys(value, ["status", "content", "metadata"]);
