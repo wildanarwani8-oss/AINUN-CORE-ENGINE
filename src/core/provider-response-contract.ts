@@ -50,23 +50,39 @@ function assertKeys(record: Record<string, unknown>, allowed: readonly string[])
   }
 }
 
-function cloneJsonValue(value: unknown, depth: number, state: { nodes: number }): ProviderJsonValue {
+function addSerializedBytes(value: unknown, state: { bytes: number }): void {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new ProviderResponseValidationError();
+  state.bytes += new TextEncoder().encode(serialized).byteLength;
+  if (state.bytes > MAX_RESPONSE_BYTES) throw new ProviderResponseValidationError();
+}
+
+function cloneJsonValue(
+  value: unknown, depth: number, state: { nodes: number; bytes: number }
+): ProviderJsonValue {
   state.nodes += 1;
   if (state.nodes > MAX_NODES || depth > MAX_DEPTH) throw new ProviderResponseValidationError();
-  if (value === null || typeof value === "boolean") return value;
-  if (typeof value === "string") {
-    if (value.length > MAX_STRING_LENGTH) throw new ProviderResponseValidationError();
-    return value;
-  }
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ProviderResponseValidationError();
+  if (value === null || typeof value === "boolean" || typeof value === "string" || typeof value === "number") {
+    if (typeof value === "string" && value.length > MAX_STRING_LENGTH) {
+      throw new ProviderResponseValidationError();
+    }
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new ProviderResponseValidationError();
+    }
+    addSerializedBytes(value, state);
     return value;
   }
   if (Array.isArray(value)) {
     const keys = Object.keys(value);
-    if (keys.length !== value.length) throw new ProviderResponseValidationError();
+    if (keys.length !== value.length || value.length > MAX_NODES - state.nodes) {
+      throw new ProviderResponseValidationError();
+    }
+    state.bytes += 2;
+    if (state.bytes > MAX_RESPONSE_BYTES) throw new ProviderResponseValidationError();
     const cloned: ProviderJsonValue[] = [];
     for (let index = 0; index < value.length; index += 1) {
+      if (index > 0) state.bytes += 1;
+      if (state.bytes > MAX_RESPONSE_BYTES) throw new ProviderResponseValidationError();
       const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
       if (!descriptor || !("value" in descriptor)) throw new ProviderResponseValidationError();
       cloned.push(cloneJsonValue(descriptor.value, depth + 1, state));
@@ -74,11 +90,20 @@ function cloneJsonValue(value: unknown, depth: number, state: { nodes: number })
     return cloned;
   }
   if (!isRecord(value)) throw new ProviderResponseValidationError();
+  const keys = Object.keys(value);
+  if (keys.length > MAX_NODES - state.nodes) throw new ProviderResponseValidationError();
+  state.bytes += 2;
+  if (state.bytes > MAX_RESPONSE_BYTES) throw new ProviderResponseValidationError();
   const cloned: { [key: string]: ProviderJsonValue } = {};
-  for (const key of Object.keys(value)) {
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
     if (key === "__proto__" || key === "prototype" || key === "constructor" || key.length > 256) {
       throw new ProviderResponseValidationError();
     }
+    if (index > 0) state.bytes += 1;
+    addSerializedBytes(key, state);
+    state.bytes += 1;
+    if (state.bytes > MAX_RESPONSE_BYTES) throw new ProviderResponseValidationError();
     Object.defineProperty(cloned, key, {
       value: cloneJsonValue(ownValue(value, key), depth + 1, state),
       enumerable: true, configurable: false, writable: false
@@ -178,7 +203,7 @@ export function validateProviderResponse(value: unknown): ProviderResponse {
       assertKeys(value, ["status", "content", "metadata"]);
       if (!Object.hasOwn(value, "content")) throw new ProviderResponseValidationError();
       normalized = {
-        status, content: cloneJsonValue(ownValue(value, "content"), 0, { nodes: 0 }),
+        status, content: cloneJsonValue(ownValue(value, "content"), 0, { nodes: 0, bytes: 0 }),
         ...(metadata ? { metadata } : {})
       };
     } else if (status === "partial") {
@@ -186,7 +211,7 @@ export function validateProviderResponse(value: unknown): ProviderResponse {
       if (!Object.hasOwn(value, "content")) throw new ProviderResponseValidationError();
       const incompleteReason = optionalText(value, "incompleteReason", 500);
       normalized = {
-        status, content: cloneJsonValue(ownValue(value, "content"), 0, { nodes: 0 }),
+        status, content: cloneJsonValue(ownValue(value, "content"), 0, { nodes: 0, bytes: 0 }),
         ...(incompleteReason ? { incompleteReason } : {}), ...(metadata ? { metadata } : {})
       };
     } else if (status === "refusal") {
