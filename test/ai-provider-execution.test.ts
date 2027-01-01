@@ -40,6 +40,7 @@ function setup(options: {
   invoke?: (providerId: string) => (input: unknown) => Promise<unknown>;
   authorize?: () => Promise<{ allowed: true } | { allowed: false; reason: "permission_missing" }>;
   audit?: (event: ProviderInvocationAuditEvent) => Promise<void>;
+  timeoutMs?: number;
 } = {}) {
   const registry = new AiProviderAdapterRegistry();
   for (const item of options.candidates ?? [candidate("local")]) {
@@ -64,7 +65,8 @@ function setup(options: {
       if (options.audit) await options.audit(event);
       events.push(event);
     } },
-    now: () => 1_000
+    now: () => 1_000,
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
   });
   return { gateway, events, registry };
 }
@@ -160,6 +162,37 @@ test("explicit eligible fallback is audited and used after adapter failure", asy
   ]);
   assert.ok(events.every(event => !("input" in event) && !("output" in event)));
 });
+test("times out a stalled adapter, aborts its signal, and records a safe timeout reason", async () => {
+  let aborted = false;
+  const { gateway, events } = setup({
+    timeoutMs: 5,
+    invoke: () => async input => {
+      const signal = (input as { signal: AbortSignal }).signal;
+      signal.addEventListener("abort", () => { aborted = true; }, { once: true });
+      return new Promise(() => {});
+    }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_timeout");
+  assert.equal(aborted, true);
+  assert.deepEqual(events.map(event => event.eventType), ["provider.invoke.started", "provider.invoke.failed"]);
+  assert.equal(events[1]?.reason, "adapter_timeout");
+});
+
+test("uses only an explicitly eligible fallback after a provider timeout", async () => {
+  const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
+  const { gateway, events } = setup({
+    candidates, timeoutMs: 5,
+    invoke: providerId => async () => providerId === "first"
+      ? new Promise(() => {}) : response("recovered")
+  });
+  const result = await gateway.execute({ ...request, fallback: "eligible" });
+  assert.equal(result.providerId, "second");
+  assert.equal(result.attempts, 2);
+  assert.equal(result.output.status, "success");
+  assert.equal(events[1]?.reason, "adapter_timeout");
+});
+
 
 test("does not bypass a denied permission by trying a fallback", async () => {
   const candidates = [candidate("first"), candidate("second", { qualityScore: 70 })];
