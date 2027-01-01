@@ -39,7 +39,7 @@ export type ProviderInvocationAuditEvent = {
   occurredAt: number;
   reason?: "permission_missing" | "credentials_unavailable" | "runtime_disabled" |
     "approval_required" | "authorization_unavailable" | "adapter_unavailable" |
-    "adapter_failed" | "invalid_response";
+    "adapter_failed" | "adapter_timeout" | "invalid_response";
 };
 
 export interface ProviderInvocationAuditSink {
@@ -71,6 +71,7 @@ export class ProviderExecutionError extends Error {
     | "provider_execution_audit_unavailable"
     | "provider_adapter_unavailable"
     | "provider_response_invalid"
+    | "provider_execution_timeout"
     | "provider_execution_failed";
 
   constructor(code: ProviderExecutionError["code"]) {
@@ -87,6 +88,7 @@ export class ProviderExecutionGateway {
   private readonly authorizer: ProviderInvocationAuthorizer;
   private readonly audit: ProviderInvocationAuditSink;
   private readonly now: () => number;
+  private readonly timeoutMs: number;
 
   constructor(options: {
     router: AiProviderRouter;
@@ -94,6 +96,8 @@ export class ProviderExecutionGateway {
     authorizer: ProviderInvocationAuthorizer;
     audit: ProviderInvocationAuditSink;
     now?: () => number;
+    /** Trusted runtime configuration, not caller-controlled task input. */
+    timeoutMs?: number;
   }) {
     if (!options.router || !options.adapters ||
         !options.authorizer || typeof options.authorizer.authorize !== "function" ||
@@ -108,6 +112,10 @@ export class ProviderExecutionGateway {
     this.authorizer = options.authorizer;
     this.audit = options.audit;
     this.now = options.now ?? Date.now;
+    this.timeoutMs = options.timeoutMs ?? 30_000;
+    if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000) {
+      throw new ProviderExecutionError("invalid_provider_execution_request");
+    }
   }
 
   private async record(event: ProviderInvocationAuditEvent): Promise<void> {
@@ -177,22 +185,37 @@ export class ProviderExecutionGateway {
         throw new ProviderExecutionError("provider_invocation_denied");
       }
 
+      const controller = new AbortController();
       const invocation: ProviderInvocation = {
         requestId: plan.requestId, taskId: plan.taskId, modelId: candidate.modelId,
-        capability: request.capability, input: Object.freeze({ ...request.input })
+        capability: request.capability, input: Object.freeze({ ...request.input }),
+        signal: controller.signal
       };
 
       let rawOutput: unknown;
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      let timedOut = false;
       try {
-        rawOutput = await adapter.invoke(invocation);
+        rawOutput = await Promise.race([
+          adapter.invoke(invocation),
+          new Promise<never>((_resolve, reject) => {
+            timeoutHandle = setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+              reject(new Error("provider_invocation_timeout"));
+            }, this.timeoutMs);
+          })
+        ]);
       } catch {
         await this.record({
           eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
-          attempt: attempts, occurredAt: this.now(), reason: "adapter_failed"
+          attempt: attempts, occurredAt: this.now(), reason: timedOut ? "adapter_timeout" : "adapter_failed"
         });
         if (request.fallback === "eligible" && attempts < candidates.length) continue;
-        throw new ProviderExecutionError("provider_execution_failed");
+        throw new ProviderExecutionError(timedOut ? "provider_execution_timeout" : "provider_execution_failed");
+      } finally {
+        if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
       }
 
       let output: ProviderResponse;
