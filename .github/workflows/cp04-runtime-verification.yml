@@ -45,6 +45,7 @@ on:
       - feat/ainun-cp42-ai-provider-routing
       - feat/ainun-cp43-provider-execution-boundary
       - feat/ainun-cp43-1-authorization-audit-closure
+      - feat/ainun-cp44-provider-response-contract
   pull_request:
     branches:
       - main
@@ -88,6 +89,7 @@ on:
       - feat/ainun-cp40-persistent-human-directory
       - feat/ainun-cp42-ai-provider-routing
       - feat/ainun-cp43-provider-execution-boundary
+      - feat/ainun-cp44-provider-response-contract
   workflow_dispatch:
 
 permissions:

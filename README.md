@@ -97,3 +97,13 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Audit records contain identifiers and reason codes only, never prompts, input, output, credentials, or internal exception details.
 - Provider output remains untrusted data. The gateway does not interpret model output as instructions or execute it.
 - Adds only injected/mock adapter execution tests. No live external provider, network integration, API key, paid provider, service activation, deployment, or main-branch change is included.
+
+
+## CP-44 provider response contract and validation
+
+- Defines a provider-neutral response envelope with normalized success, refusal, and partial-result statuses.
+- Validates adapter responses as untrusted JSON data, rejects unknown envelope/metadata fields and malformed status payloads, and returns a defensive copy.
+- Applies bounds for serialized response size, nesting depth, node count, and string length; validates optional model/request identifiers, latency, token usage, and quota metadata when supplied.
+- Invalid responses fail closed, are recorded with a safe audit reason code, and may use only the explicitly enabled CP-42 eligible fallback path.
+- Provider response content remains untrusted data. It is never interpreted as instructions or executed.
+- Uses deterministic mock-only tests. No live provider, external API, paid service, deployment, or main-branch change is included.
