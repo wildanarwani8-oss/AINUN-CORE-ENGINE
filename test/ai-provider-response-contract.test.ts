@@ -50,7 +50,9 @@ test("rejects non-JSON values, cycles and oversized output", () => {
   for (const value of [
     { status: "success", content: undefined }, { status: "success", content: Number.NaN },
     { status: "success", content: "x", metadata: undefined },
-    { status: "success", content: cyclic }, { status: "success", content: "x".repeat(260_000) },
+    { status: "success", content: cyclic },
+    { status: "success", content: Array.from({ length: 5 }, () => "x".repeat(55_000)) },
+    { status: "success", content: "x".repeat(260_000) },
     { status: "success", content: () => "not data" }
   ]) assert.throws(() => validateProviderResponse(value), ProviderResponseValidationError);
 });
