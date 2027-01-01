@@ -99,6 +99,15 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Adds only injected/mock adapter execution tests. No live external provider, network integration, API key, paid provider, service activation, deployment, or main-branch change is included.
 
 
+
+## CP-45 provider runtime reliability and failure recovery
+
+- Adds a bounded, trusted runtime invocation deadline (default 30 seconds; configurable from 1 ms to 120 seconds by server composition, not task input).
+- Extends the provider adapter invocation contract with an `AbortSignal`; adapters are expected to cooperate with cancellation and stop their underlying work when the signal is aborted.
+- On deadline expiry, aborts the invocation, records only the safe `adapter_timeout` audit reason, and returns a typed timeout failure when no explicitly eligible fallback remains.
+- An eligible fallback may be attempted after timeout only when the caller explicitly selects `fallback: "eligible"`; there is no automatic retry of the same provider.
+- Timeout and cancellation tests use deterministic mock adapters. No live provider, external API, paid service, deployment, or main-branch change is included.
+
 ## CP-44 provider response contract and validation
 
 - Defines a provider-neutral response envelope with normalized success, refusal, and partial-result statuses.
