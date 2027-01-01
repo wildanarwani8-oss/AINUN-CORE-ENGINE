@@ -36,6 +36,8 @@ export type ProviderInvocation = {
   modelId: string;
   capability: string;
   input: Readonly<Record<string, unknown>>;
+  /** Cooperative cancellation signal; adapters must stop work when aborted. */
+  signal: AbortSignal;
 };
 
 /**
