@@ -8,7 +8,6 @@ import {
   type ProviderInvocation
 } from "./ai-provider-routing.ts";
 import {
-  ProviderResponseValidationError,
   validateProviderResponse,
   type ProviderResponse
 } from "./provider-response-contract.ts";
@@ -129,11 +128,11 @@ export class ProviderExecutionGateway {
         (request.fallback !== "disabled" && request.fallback !== "eligible") || !Number.isFinite(now)) {
       throw new ProviderExecutionError("invalid_provider_execution_request");
     }
+
     const plan = await this.router.plan(request.route);
     if (!plan.selected) throw new ProviderExecutionError("provider_route_unavailable");
     const candidates = [plan.selected, ...(request.fallback === "eligible" ? plan.fallbacks : [])];
     let attempts = 0;
-    let lastFailure: "adapter_failed" | "invalid_response" = "adapter_failed";
 
     for (const candidate of candidates) {
       attempts += 1;
@@ -183,38 +182,10 @@ export class ProviderExecutionGateway {
         capability: request.capability, input: Object.freeze({ ...request.input })
       };
 
+      let rawOutput: unknown;
       try {
-        const rawOutput = await adapter.invoke(invocation);
-        let output: ProviderResponse;
-        try {
-          output = validateProviderResponse(rawOutput);
-        } catch (error) {
-          if (!(error instanceof ProviderResponseValidationError)) throw error;
-          lastFailure = "invalid_response";
-          await this.record({
-            eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
-            providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
-            attempt: attempts, occurredAt: this.now(), reason: "invalid_response"
-          });
-          if (request.fallback === "eligible" && attempts < candidates.length) continue;
-          throw new ProviderExecutionError("provider_response_invalid");
-        }
-
-        await this.record({
-          eventType: "provider.invoke.succeeded", requestId: plan.requestId, taskId: plan.taskId,
-          providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
-          attempt: attempts, occurredAt: this.now()
-        });
-        return {
-          requestId: plan.requestId, taskId: plan.taskId, providerId: candidate.providerId,
-          modelId: candidate.modelId, attempts, output
-        };
-      } catch (error) {
-        if (error instanceof ProviderExecutionError &&
-            (error.code === "provider_execution_audit_unavailable" || error.code === "provider_response_invalid")) {
-          throw error;
-        }
-        lastFailure = "adapter_failed";
+        rawOutput = await adapter.invoke(invocation);
+      } catch {
         await this.record({
           eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
@@ -223,9 +194,30 @@ export class ProviderExecutionGateway {
         if (request.fallback === "eligible" && attempts < candidates.length) continue;
         throw new ProviderExecutionError("provider_execution_failed");
       }
+
+      let output: ProviderResponse;
+      try {
+        output = validateProviderResponse(rawOutput);
+      } catch {
+        await this.record({
+          eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
+          providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
+          attempt: attempts, occurredAt: this.now(), reason: "invalid_response"
+        });
+        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        throw new ProviderExecutionError("provider_response_invalid");
+      }
+
+      await this.record({
+        eventType: "provider.invoke.succeeded", requestId: plan.requestId, taskId: plan.taskId,
+        providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
+        attempt: attempts, occurredAt: this.now()
+      });
+      return {
+        requestId: plan.requestId, taskId: plan.taskId, providerId: candidate.providerId,
+        modelId: candidate.modelId, attempts, output
+      };
     }
-    throw new ProviderExecutionError(
-      lastFailure === "invalid_response" ? "provider_response_invalid" : "provider_execution_failed"
-    );
+    throw new ProviderExecutionError("provider_execution_failed");
   }
 }
