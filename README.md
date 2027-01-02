@@ -181,3 +181,12 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Fingerprints are checksums for audit correlation only; they are not digital signatures, proof of authorization, or a replacement for the append-only audit ledger.
 - Adds tests for deterministic output, evidence sensitivity, malformed input rejection, and gateway audit integration.
 - No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-52 routing fingerprint integrity verification
+
+- Hardens canonical routing fingerprint inputs with strict field validation, duplicate candidate rejection, safe numeric bounds, policy-version limits, and a maximum of 128 candidates and 128 evaluations.
+- Adds constant-time SHA-256 fingerprint comparison for complete routing evidence. Malformed fingerprints and altered evidence return a failed verification result.
+- Verification is an audit-integrity utility only; it does not authorize provider execution, authenticate an audit source, or replace the append-only audit ledger.
+- Adds tests for matching fingerprints, altered evidence, malformed values, duplicate candidates, and evidence cardinality limits.
+- No live provider, external API, paid service, deployment, or main-branch change is included.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyProviderRuntimePolicy, fingerprintProviderRuntimeRoute, type ProviderRuntimeState } from "../src/core/provider-runtime-policy.ts";
+import { applyProviderRuntimePolicy, fingerprintProviderRuntimeRoute, verifyProviderRuntimeRouteFingerprint, type ProviderRuntimeState } from "../src/core/provider-runtime-policy.ts";
 import type { RankedProviderModel } from "../src/core/ai-provider-routing.ts";
 
 function candidate(providerId: string, overrides: Partial<RankedProviderModel> = {}): RankedProviderModel {
@@ -75,4 +75,33 @@ test("routing decision fingerprint is deterministic and changes with decision ev
 test("routing decision fingerprint rejects malformed route evidence", () => {
   assert.throws(() => fingerprintProviderRuntimeRoute(null as never));
   assert.throws(() => fingerprintProviderRuntimeRoute({ candidates: [], evaluations: [] }, ""));
+});
+
+
+test("verifies matching routing fingerprints and rejects altered evidence", () => {
+  const route = applyProviderRuntimePolicy([candidate("alpha"), candidate("beta", { score: 70 })], []);
+  const fingerprint = fingerprintProviderRuntimeRoute(route);
+  assert.equal(verifyProviderRuntimeRouteFingerprint(route, fingerprint), true);
+  assert.equal(verifyProviderRuntimeRouteFingerprint(
+    applyProviderRuntimePolicy([candidate("alpha"), candidate("beta", { score: 71 })], []),
+    fingerprint
+  ), false);
+  assert.equal(verifyProviderRuntimeRouteFingerprint(route, "not-a-fingerprint"), false);
+});
+
+test("rejects oversized, duplicate, and malformed fingerprint evidence", () => {
+  const tooMany = Array.from({ length: 129 }, (_, index) => candidate("provider-" + index));
+  assert.throws(() => fingerprintProviderRuntimeRoute({ candidates: tooMany, evaluations: [] }));
+  assert.throws(() => fingerprintProviderRuntimeRoute({
+    candidates: [candidate("same"), candidate("same")], evaluations: []
+  }));
+  assert.throws(() => fingerprintProviderRuntimeRoute({
+    candidates: [candidate("bad", { latencyMs: Number.POSITIVE_INFINITY })], evaluations: []
+  }));
+  assert.throws(() => fingerprintProviderRuntimeRoute({
+    candidates: [], evaluations: Array.from({ length: 129 }, () => ({
+      providerId: "p", modelId: "m", eligible: false,
+      reasons: ["provider_runtime_unhealthy" as const]
+    }))
+  }));
 });

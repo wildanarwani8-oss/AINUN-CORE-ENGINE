@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { RankedProviderModel } from "./ai-provider-routing.ts";
 
 export type ProviderRuntimeState = {
@@ -134,8 +134,34 @@ export function fingerprintProviderRuntimeRoute(
   policyVersion = "cp49-v1"
 ): string {
   if (!route || !Array.isArray(route.candidates) || !Array.isArray(route.evaluations) ||
-      typeof policyVersion !== "string" || !policyVersion.trim()) {
+      route.candidates.length > 128 || route.evaluations.length > 128 ||
+      typeof policyVersion !== "string" || !policyVersion.trim() || policyVersion.length > 64) {
     throw new Error("invalid_provider_runtime_route");
+  }
+  const seenCandidates = new Set<string>();
+  for (const candidate of route.candidates) {
+    if (!candidate || typeof candidate.providerId !== "string" || !candidate.providerId.trim() ||
+        candidate.providerId.length > 128 || typeof candidate.modelId !== "string" ||
+        !candidate.modelId.trim() || candidate.modelId.length > 128 ||
+        !["free", "paid", "unknown"].includes(candidate.costClass) ||
+        !Number.isSafeInteger(candidate.score) || candidate.score < 0 ||
+        !Number.isFinite(candidate.latencyMs) || candidate.latencyMs < 0) {
+      throw new Error("invalid_provider_runtime_route");
+    }
+    const key = candidate.providerId + "\\0" + candidate.modelId;
+    if (seenCandidates.has(key)) throw new Error("invalid_provider_runtime_route");
+    seenCandidates.add(key);
+  }
+  for (const item of route.evaluations) {
+    if (!item || typeof item.providerId !== "string" || !item.providerId.trim() ||
+        item.providerId.length > 128 || typeof item.modelId !== "string" ||
+        !item.modelId.trim() || item.modelId.length > 128 || typeof item.eligible !== "boolean" ||
+        !Array.isArray(item.reasons) || item.reasons.length > 2 ||
+        item.reasons.some((reason: ProviderRuntimeRejectionReason) => !["provider_runtime_unhealthy", "provider_capacity_exhausted"].includes(reason)) ||
+        (item.adjustedScore !== undefined && (!Number.isSafeInteger(item.adjustedScore) || item.adjustedScore < 0)) ||
+        (item.utilization !== undefined && (!Number.isFinite(item.utilization) || item.utilization < 0 || item.utilization > 1))) {
+      throw new Error("invalid_provider_runtime_route");
+    }
   }
   const canonical = {
     policyVersion,
@@ -156,4 +182,24 @@ export function fingerprintProviderRuntimeRoute(
     }))
   };
   return createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
+}
+
+
+/**
+ * Verifies a persisted routing fingerprint against complete canonical evidence.
+ * Returns false for malformed or mismatched fingerprints; never authorizes execution.
+ */
+export function verifyProviderRuntimeRouteFingerprint(
+  route: ProviderRuntimeRoute,
+  fingerprint: string,
+  policyVersion = "cp49-v1"
+): boolean {
+  if (typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) return false;
+  try {
+    const expected = Buffer.from(fingerprintProviderRuntimeRoute(route, policyVersion), "hex");
+    const supplied = Buffer.from(fingerprint, "hex");
+    return timingSafeEqual(expected, supplied);
+  } catch {
+    return false;
+  }
 }
