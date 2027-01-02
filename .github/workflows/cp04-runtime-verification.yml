@@ -49,6 +49,7 @@ on:
       - feat/ainun-cp45-provider-runtime-reliability
       - feat/ainun-cp46-provider-circuit-breaker
       - feat/ainun-cp47-provider-admission-control
+      - feat/ainun-cp47-provider-admission-control
   pull_request:
     branches:
       - main
@@ -95,6 +96,7 @@ on:
       - feat/ainun-cp44-provider-response-contract
       - feat/ainun-cp45-provider-runtime-reliability
       - feat/ainun-cp46-provider-circuit-breaker
+      - feat/ainun-cp47-provider-admission-control
   workflow_dispatch:
 
 permissions:
