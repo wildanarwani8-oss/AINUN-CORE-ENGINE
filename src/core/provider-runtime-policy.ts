@@ -8,7 +8,7 @@ export type ProviderRuntimeState = {
     probeInFlight: boolean;
   };
   concurrency: { inFlight: number; limit: number };
-  history?: { attemptsSucceeded: number; attemptsFailed: number };
+  history: { attemptsSucceeded: number; attemptsFailed: number };
 };
 
 export type ProviderRuntimePolicy = {
