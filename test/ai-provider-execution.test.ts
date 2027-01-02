@@ -422,6 +422,7 @@ test("persists a bounded payload-free explanation of the adaptive routing decisi
   const decisionEvent = events.find(event => event.routingDecision !== undefined);
   assert.ok(decisionEvent);
   assert.equal(decisionEvent?.routingDecision?.policyVersion, "cp49-v1");
+  assert.match(decisionEvent?.routingDecision?.decisionFingerprint ?? "", /^[a-f0-9]{64}$/);
   assert.equal(decisionEvent?.routingDecision?.selectedProviderId, "first");
   assert.deepEqual(
     decisionEvent?.routingDecision?.rankedCandidates.map(item => item.providerId),

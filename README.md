@@ -172,3 +172,12 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Candidate explanation arrays are capped at 128 entries each; the existing runtime route and atomic admission checks remain authoritative.
 - Adds integration tests for deterministic route explanation, privacy boundaries, and audit-failure blocking.
 - No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-51 runtime routing decision fingerprint
+
+- Adds a deterministic SHA-256 fingerprint over the canonical, bounded CP-49 route decision evidence: policy version, ranked provider/model candidates, cost class, adjusted score, latency, eligibility, utilization, and safe rejection reasons.
+- Persists the fingerprint alongside the CP-50 routing decision audit record so operators can correlate identical decisions and detect evidence changes without retaining provider payloads.
+- Fingerprints are checksums for audit correlation only; they are not digital signatures, proof of authorization, or a replacement for the append-only audit ledger.
+- Adds tests for deterministic output, evidence sensitivity, malformed input rejection, and gateway audit integration.
+- No live provider, external API, paid service, deployment, or main-branch change is included.
