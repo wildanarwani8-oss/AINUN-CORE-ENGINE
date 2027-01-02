@@ -12,6 +12,7 @@ import {
 } from "../src/core/ai-provider-execution.ts";
 import type { ProviderResponse } from "../src/core/provider-response-contract.ts";
 import { ProviderCircuitBreaker } from "../src/core/provider-circuit-breaker.ts";
+import { ProviderConcurrencyLimiter } from "../src/core/provider-concurrency-limiter.ts";
 
 const ready = {
   approved: true, runtimeEnabled: true, credentialsAvailable: true,
@@ -43,6 +44,7 @@ function setup(options: {
   audit?: (event: ProviderInvocationAuditEvent) => Promise<void>;
   timeoutMs?: number;
   circuitBreaker?: ProviderCircuitBreaker;
+  concurrencyLimiter?: ProviderConcurrencyLimiter;
 } = {}) {
   const registry = new AiProviderAdapterRegistry();
   for (const item of options.candidates ?? [candidate("local")]) {
@@ -69,7 +71,8 @@ function setup(options: {
     } },
     now: () => 1_000,
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-    ...(options.circuitBreaker ? { circuitBreaker: options.circuitBreaker } : {})
+    ...(options.circuitBreaker ? { circuitBreaker: options.circuitBreaker } : {}),
+    ...(options.concurrencyLimiter ? { concurrencyLimiter: options.concurrencyLimiter } : {})
   });
   return { gateway, events, registry };
 }
@@ -339,4 +342,54 @@ test("open provider circuit fails closed when fallback is disabled", async () =>
     error instanceof ProviderExecutionError && error.code === "provider_execution_failed");
   await assert.rejects(gateway.execute(request), (error: unknown) =>
     error instanceof ProviderExecutionError && error.code === "provider_circuit_open");
+});
+
+
+test("enforces the per-provider in-flight limit and releases the slot after adapter settlement", async () => {
+  let resolveFirst!: (value: unknown) => void;
+  let signalStarted!: () => void;
+  const started = new Promise<void>(resolve => { signalStarted = resolve; });
+  let calls = 0;
+  const limiter = new ProviderConcurrencyLimiter({ maxConcurrent: 1 });
+  const { gateway } = setup({
+    concurrencyLimiter: limiter,
+    invoke: () => async () => {
+      calls += 1;
+      if (calls === 1) {
+        signalStarted();
+        return new Promise(resolve => { resolveFirst = resolve; });
+      }
+      return response("second");
+    }
+  });
+  const first = gateway.execute(request);
+  await started;
+  assert.equal(limiter.getSnapshot("local").inFlight, 1);
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_concurrency_limited");
+  assert.equal(calls, 1);
+  resolveFirst(response("first"));
+  assert.equal((await first).output.status, "success");
+  assert.equal(limiter.getSnapshot("local").inFlight, 0);
+  const second = await gateway.execute(request);
+  assert.equal(second.output.content, "second");
+  assert.equal(calls, 2);
+});
+
+test("retains a timed-out adapter slot until the underlying adapter promise settles", async () => {
+  let settleAdapter!: (value: unknown) => void;
+  const limiter = new ProviderConcurrencyLimiter({ maxConcurrent: 1 });
+  const { gateway } = setup({
+    timeoutMs: 5,
+    concurrencyLimiter: limiter,
+    invoke: () => async () => new Promise(resolve => { settleAdapter = resolve; })
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_timeout");
+  assert.equal(limiter.getSnapshot("local").inFlight, 1);
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_concurrency_limited");
+  settleAdapter(response("late completion"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(limiter.getSnapshot("local").inFlight, 0);
 });
