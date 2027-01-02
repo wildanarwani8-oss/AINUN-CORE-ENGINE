@@ -37,6 +37,18 @@ test("detects event, hash, sequence, and link tampering", async () => {
   assert.equal(chain.verify(brokenSequence), false);
 });
 
+test("snapshots caller input before queued append and rejects unsafe fields", async () => {
+  const chain = new ProviderInvocationAuditChain();
+  const input = event(1);
+  const pending = chain.append(input);
+  input.providerId = "mutated-after-call";
+  const record = await pending;
+  assert.equal(record.event.providerId, "local");
+  assert.equal(chain.verify(), true);
+  await assert.rejects(chain.append({ ...event(2), unexpected: "payload" } as ProviderAuditChainEvent));
+  await assert.rejects(chain.append({ ...event(3), reason: "unsafe reason!" }));
+});
+
 test("serializes concurrent appends without duplicate sequence numbers", async () => {
   const chain = new ProviderInvocationAuditChain();
   await Promise.all(Array.from({ length: 40 }, (_, index) => chain.append(event(index))));
