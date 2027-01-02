@@ -10,7 +10,7 @@ import {
 import { ProviderCircuitBreaker } from "./provider-circuit-breaker.ts";
 import { ProviderConcurrencyLimiter } from "./provider-concurrency-limiter.ts";
 import { ProviderRuntimeDiagnostics } from "./provider-runtime-diagnostics.ts";
-import { applyProviderRuntimePolicy, type ProviderRuntimePolicy } from "./provider-runtime-policy.ts";
+import { applyProviderRuntimePolicy, fingerprintProviderRuntimeRoute, type ProviderRuntimePolicy } from "./provider-runtime-policy.ts";
 import {
   validateProviderResponse,
   type ProviderResponse
@@ -33,6 +33,7 @@ export interface ProviderInvocationAuthorizer {
 
 export type ProviderRuntimeRoutingDecision = {
   policyVersion: "cp49-v1";
+  decisionFingerprint: string;
   selectedProviderId?: string;
   selectedModelId?: string;
   rankedCandidates: readonly {
@@ -217,6 +218,7 @@ export class ProviderExecutionGateway {
     );
     const routingDecision = {
       policyVersion: "cp49-v1" as const,
+      decisionFingerprint: fingerprintProviderRuntimeRoute(runtimeRoute, "cp49-v1"),
       ...(runtimeRoute.candidates[0] ? {
         selectedProviderId: runtimeRoute.candidates[0].providerId,
         selectedModelId: runtimeRoute.candidates[0].modelId
