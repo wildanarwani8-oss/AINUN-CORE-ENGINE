@@ -103,6 +103,8 @@ on:
       - feat/ainun-cp47-provider-admission-control
       - feat/ainun-cp48-provider-health-observability
       - feat/ainun-cp49-adaptive-provider-routing
+      - feat/ainun-cp50-runtime-routing-decision-audit
+      - feat/ainun-cp51-routing-decision-fingerprint
   workflow_dispatch:
 
 permissions:
