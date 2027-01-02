@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RankedProviderModel } from "./ai-provider-routing.ts";
 
 export type ProviderRuntimeState = {
@@ -121,4 +122,38 @@ export function applyProviderRuntimePolicy(
     candidates: eligible.map(item => ({ ...item.candidate, score: item.score })),
     evaluations
   };
+}
+
+
+/**
+ * Produces a deterministic SHA-256 fingerprint for a bounded routing decision.
+ * This is an audit correlation checksum, not an authorization or signature.
+ */
+export function fingerprintProviderRuntimeRoute(
+  route: ProviderRuntimeRoute,
+  policyVersion = "cp49-v1"
+): string {
+  if (!route || !Array.isArray(route.candidates) || !Array.isArray(route.evaluations) ||
+      typeof policyVersion !== "string" || !policyVersion.trim()) {
+    throw new Error("invalid_provider_runtime_route");
+  }
+  const canonical = {
+    policyVersion,
+    rankedCandidates: route.candidates.map(candidate => ({
+      providerId: candidate.providerId,
+      modelId: candidate.modelId,
+      costClass: candidate.costClass,
+      score: candidate.score,
+      latencyMs: candidate.latencyMs
+    })),
+    evaluations: route.evaluations.map(item => ({
+      providerId: item.providerId,
+      modelId: item.modelId,
+      eligible: item.eligible,
+      adjustedScore: item.adjustedScore ?? null,
+      utilization: item.utilization ?? null,
+      reasons: [...item.reasons]
+    }))
+  };
+  return createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
 }
