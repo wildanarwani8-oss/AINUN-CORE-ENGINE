@@ -9,6 +9,7 @@ import {
 } from "./ai-provider-routing.ts";
 import { ProviderCircuitBreaker } from "./provider-circuit-breaker.ts";
 import { ProviderConcurrencyLimiter } from "./provider-concurrency-limiter.ts";
+import { ProviderRuntimeDiagnostics } from "./provider-runtime-diagnostics.ts";
 import {
   validateProviderResponse,
   type ProviderResponse
@@ -55,6 +56,12 @@ export type ProviderExecutionRequest = {
   fallback: "disabled" | "eligible";
 };
 
+export type ProviderExecutionDiagnosticsSnapshot = {
+  metrics: import("./provider-runtime-diagnostics.ts").ProviderRuntimeDiagnosticSnapshot;
+  circuit: ReturnType<ProviderCircuitBreaker["getSnapshot"]>;
+  concurrency: ReturnType<ProviderConcurrencyLimiter["getSnapshot"]>;
+};
+
 export type ProviderExecutionResult = {
   requestId: string;
   taskId: string;
@@ -95,6 +102,7 @@ export class ProviderExecutionGateway {
   private readonly timeoutMs: number;
   private readonly circuitBreaker: ProviderCircuitBreaker;
   private readonly concurrencyLimiter: ProviderConcurrencyLimiter;
+  private readonly diagnostics: ProviderRuntimeDiagnostics;
 
   constructor(options: {
     router: AiProviderRouter;
@@ -108,6 +116,8 @@ export class ProviderExecutionGateway {
     circuitBreaker?: ProviderCircuitBreaker;
     /** Process-local per-provider concurrency admission limit. */
     concurrencyLimiter?: ProviderConcurrencyLimiter;
+    /** Process-local, privacy-minimizing operational diagnostics. */
+    diagnostics?: ProviderRuntimeDiagnostics;
   }) {
     if (!options.router || !options.adapters ||
         !options.authorizer || typeof options.authorizer.authorize !== "function" ||
@@ -125,6 +135,7 @@ export class ProviderExecutionGateway {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.circuitBreaker = options.circuitBreaker ?? new ProviderCircuitBreaker({ now: this.now });
     this.concurrencyLimiter = options.concurrencyLimiter ?? new ProviderConcurrencyLimiter();
+    this.diagnostics = options.diagnostics ?? new ProviderRuntimeDiagnostics();
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000) {
       throw new ProviderExecutionError("invalid_provider_execution_request");
     }
@@ -133,9 +144,19 @@ export class ProviderExecutionGateway {
   private async record(event: ProviderInvocationAuditEvent): Promise<void> {
     try {
       await this.audit.append(event);
+      this.diagnostics.record(event);
     } catch {
       throw new ProviderExecutionError("provider_execution_audit_unavailable");
     }
+  }
+
+  /** Returns process-local counters and live admission/circuit state only. */
+  getDiagnostics(): ProviderExecutionDiagnosticsSnapshot[] {
+    return this.diagnostics.listSnapshots().map(metrics => ({
+      metrics,
+      circuit: this.circuitBreaker.getSnapshot(metrics.providerId),
+      concurrency: this.concurrencyLimiter.getSnapshot(metrics.providerId)
+    }));
   }
 
   async execute(request: ProviderExecutionRequest): Promise<ProviderExecutionResult> {

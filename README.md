@@ -136,3 +136,15 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Releases admission leases when the underlying adapter promise settles. A gateway timeout does not free capacity while non-cooperative adapter work may still be running; this avoids exceeding the configured real in-flight bound.
 - Limits are scoped to a limiter instance/process. Multi-worker deployments require shared coordination and are not claimed.
 - Adds deterministic tests for concurrency caps, provider isolation, idempotent release, and timeout lease retention. No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-48 provider health observability and operational diagnostics
+
+- Adds bounded process-local provider diagnostics for started, succeeded, failed, and blocked invocation attempts, including safe reason-code counts and last-event metadata.
+- Exposes a gateway read-only diagnostics snapshot combining privacy-minimizing counters with provider circuit-breaker and concurrency-limiter state.
+- Diagnostics retain only provider identifiers, lifecycle counters, timestamps, event types, and safe reason codes. They do not retain prompts, request/response bodies, credentials, or exception messages.
+- Counters are updated only after the corresponding audit event is persisted successfully; diagnostics do not replace the append-only audit ledger.
+- Provider cardinality is bounded (default 128 providers per diagnostics instance) to avoid unbounded process memory growth.
+- State is process-local and ephemeral; it is not a durable metrics backend, distributed health service, alerting system, or production dashboard.
+- Adds deterministic tests for aggregation, defensive snapshots, cardinality bounds, malformed events, and gateway integration.
+- No live provider, external API, paid service, deployment, or main-branch change is included.

@@ -394,3 +394,19 @@ test("retains a timed-out adapter slot until the underlying adapter promise sett
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(limiter.getSnapshot("local").inFlight, 0);
 });
+
+test("exposes privacy-minimizing provider diagnostics with circuit and concurrency state", async () => {
+  const { gateway } = setup();
+  await gateway.execute(request);
+  const [snapshot] = gateway.getDiagnostics();
+  assert.ok(snapshot);
+  assert.equal(snapshot.metrics.providerId, "local");
+  assert.equal(snapshot.metrics.attemptsStarted, 1);
+  assert.equal(snapshot.metrics.attemptsSucceeded, 1);
+  assert.equal(snapshot.metrics.attemptsFailed, 0);
+  assert.equal(snapshot.metrics.attemptsBlocked, 0);
+  assert.equal(snapshot.circuit.state, "closed");
+  assert.equal(snapshot.concurrency.inFlight, 0);
+  assert.equal("prompt" in snapshot.metrics, false);
+  assert.equal("output" in snapshot.metrics, false);
+});
