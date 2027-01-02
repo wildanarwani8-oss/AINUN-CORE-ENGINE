@@ -160,3 +160,15 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Policy state and diagnostics are process-local; this is not distributed scheduling, automatic paid-provider approval, or live-provider activation.
 - Adds deterministic tests for circuit/capacity exclusions, half-open cooldown eligibility, adaptive ranking, FREE-FIRST ordering, and invalid policy/snapshot rejection.
 - No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-50 runtime routing decision audit and explainability
+
+- Persists a bounded explanation of the CP-49 adaptive route decision alongside the first invocation audit intent.
+- The explanation records the policy version, selected provider/model, adjusted candidate scores, concurrency utilization, and safe rejection reason codes.
+- Runtime decision evidence is attached to the first relevant invocation audit event, before the final trusted authorization check and before adapter invocation.
+- If that audit write fails, execution fails closed and the adapter is not invoked.
+- The decision record excludes prompts, user input, provider output, credentials, exception messages, and raw provider payloads.
+- Candidate explanation arrays are capped at 128 entries each; the existing runtime route and atomic admission checks remain authoritative.
+- Adds integration tests for deterministic route explanation, privacy boundaries, and audit-failure blocking.
+- No live provider, external API, paid service, deployment, or main-branch change is included.
