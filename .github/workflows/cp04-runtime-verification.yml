@@ -53,6 +53,8 @@ on:
       - feat/ainun-cp49-adaptive-provider-routing
       - feat/ainun-cp50-runtime-routing-decision-audit
       - feat/ainun-cp51-routing-decision-fingerprint
+      - feat/ainun-cp52-routing-fingerprint-integrity
+      - feat/ainun-cp53-provider-audit-chain-integrity
       - feat/ainun-cp47-provider-admission-control
   pull_request:
     branches:
@@ -105,6 +107,8 @@ on:
       - feat/ainun-cp49-adaptive-provider-routing
       - feat/ainun-cp50-runtime-routing-decision-audit
       - feat/ainun-cp51-routing-decision-fingerprint
+      - feat/ainun-cp52-routing-fingerprint-integrity
+      - feat/ainun-cp53-provider-audit-chain-integrity
   workflow_dispatch:
 
 permissions:
