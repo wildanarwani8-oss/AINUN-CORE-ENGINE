@@ -190,3 +190,13 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Verification is an audit-integrity utility only; it does not authorize provider execution, authenticate an audit source, or replace the append-only audit ledger.
 - Adds tests for matching fingerprints, altered evidence, malformed values, duplicate candidates, and evidence cardinality limits.
 - No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-53 provider invocation audit chain integrity
+
+- Adds a process-local append-only SHA-256 hash chain for provider invocation audit events, with monotonic sequence numbers and previous-record hash links.
+- Serializes concurrent appends, validates bounded event fields, caps chain capacity, and verifies sequence, links, event content, and hashes using constant-time digest comparison.
+- Snapshots are defensive copies. The utility retains only safe invocation identifiers, lifecycle event type, attempt, timestamp, and optional reason code; it does not accept prompts, provider payloads, credentials, or exception messages.
+- The chain is process-local and ephemeral. Durable persistence, trusted external anchoring, source authentication, and cross-process coordination require a separately supplied protected store and are not claimed by this checkpoint.
+- Adds deterministic tests for chain verification, tampering, concurrent appends, malformed events, and capacity bounds.
+- No live provider, external API, paid service, deployment, or main-branch change is included.
