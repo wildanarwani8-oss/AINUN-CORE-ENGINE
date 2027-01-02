@@ -197,9 +197,11 @@ export class ProviderExecutionGateway {
       this.now()
     );
     let attempts = 0;
+    const totalCandidates = routeCandidates.length;
     for (const evaluation of runtimeRoute.evaluations.filter(item => !item.eligible)) {
       attempts += 1;
-      const reason = evaluation.reasons[0]!;
+      const reason = evaluation.reasons.includes("provider_runtime_unhealthy")
+        ? "provider_circuit_open" : "provider_concurrency_limit";
       await this.record({
         eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
         providerId: evaluation.providerId, modelId: evaluation.modelId, capability: request.capability,
@@ -210,7 +212,7 @@ export class ProviderExecutionGateway {
       const capacityBlocked = runtimeRoute.evaluations.some(item =>
         item.reasons.includes("provider_capacity_exhausted"));
       throw new ProviderExecutionError(capacityBlocked
-        ? "provider_concurrency_limited" : "provider_runtime_unavailable");
+        ? "provider_concurrency_limited" : "provider_circuit_open");
     }
 
     for (const candidate of runtimeRoute.candidates) {
@@ -221,7 +223,7 @@ export class ProviderExecutionGateway {
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
           attempt: attempts, occurredAt: this.now(), reason: "provider_circuit_open"
         });
-        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        if (request.fallback === "eligible" && attempts < totalCandidates) continue;
         throw new ProviderExecutionError("provider_circuit_open");
       }
       const adapter = this.adapters.get(candidate.providerId);
@@ -281,7 +283,7 @@ export class ProviderExecutionGateway {
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
           attempt: attempts, occurredAt: this.now(), reason: "provider_concurrency_limit"
         });
-        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        if (request.fallback === "eligible" && attempts < totalCandidates) continue;
         throw new ProviderExecutionError("provider_concurrency_limited");
       }
 
@@ -319,7 +321,7 @@ export class ProviderExecutionGateway {
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
           attempt: attempts, occurredAt: this.now(), reason: timedOut ? "adapter_timeout" : "adapter_failed"
         });
-        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        if (request.fallback === "eligible" && attempts < totalCandidates) continue;
         throw new ProviderExecutionError(timedOut ? "provider_execution_timeout" : "provider_execution_failed");
       } finally {
         if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
@@ -335,7 +337,7 @@ export class ProviderExecutionGateway {
           providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
           attempt: attempts, occurredAt: this.now(), reason: "invalid_response"
         });
-        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        if (request.fallback === "eligible" && attempts < totalCandidates) continue;
         throw new ProviderExecutionError("provider_response_invalid");
       }
 
