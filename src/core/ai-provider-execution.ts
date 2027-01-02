@@ -252,9 +252,8 @@ export class ProviderExecutionGateway {
           })
         ]);
       } catch {
-        // If invoke threw before an adapter promise could own the lease, release
-        // is still idempotent. If it timed out, the promise callback retains it.
-        releaseConcurrency();
+        // The adapter promise owns lease release on either settlement path.
+        // On timeout it remains occupied until cooperative cancellation completes.
         this.circuitBreaker.recordFailure(candidate.providerId);
         await this.record({
           eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
