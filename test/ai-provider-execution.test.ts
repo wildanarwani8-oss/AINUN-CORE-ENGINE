@@ -372,7 +372,8 @@ test("enforces the per-provider in-flight limit and releases the slot after adap
   assert.equal((await first).output.status, "success");
   assert.equal(limiter.getSnapshot("local").inFlight, 0);
   const second = await gateway.execute(request);
-  assert.equal(second.output.content, "second");
+  assert.equal(second.output.status, "success");
+  if (second.output.status === "success") assert.equal(second.output.content, "second");
   assert.equal(calls, 2);
 });
 
