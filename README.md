@@ -148,3 +148,15 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - State is process-local and ephemeral; it is not a durable metrics backend, distributed health service, alerting system, or production dashboard.
 - Adds deterministic tests for aggregation, defensive snapshots, cardinality bounds, malformed events, and gateway integration.
 - No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-49 provider runtime policy and adaptive routing
+
+- Adds a trusted runtime policy that re-ranks already-approved route candidates using current process-local circuit state, concurrency utilization, and privacy-minimizing success/failure counters.
+- Excludes providers whose circuits remain open before cooldown or whose concurrency capacity is saturated; a cooled-down open circuit may be considered for the breaker's single half-open probe.
+- Keeps FREE-FIRST as a hard ordering rule; adaptive score penalties never promote a paid provider ahead of an eligible free provider.
+- Applies the runtime policy in the execution gateway before final atomic circuit/concurrency acquisition. Those final gates remain authoritative against state changes after the snapshot.
+- Runtime exclusions are recorded as safe blocked audit reasons. Authorization checks, audit-intent ordering, response validation, explicit fallback controls, and existing timeout behavior remain in force.
+- Policy state and diagnostics are process-local; this is not distributed scheduling, automatic paid-provider approval, or live-provider activation.
+- Adds deterministic tests for circuit/capacity exclusions, half-open cooldown eligibility, adaptive ranking, FREE-FIRST ordering, and invalid policy/snapshot rejection.
+- No live provider, external API, paid service, deployment, or main-branch change is included.
