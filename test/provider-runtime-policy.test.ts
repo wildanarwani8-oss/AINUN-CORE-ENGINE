@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyProviderRuntimePolicy, type ProviderRuntimeState } from "../src/core/provider-runtime-policy.ts";
+import { applyProviderRuntimePolicy, fingerprintProviderRuntimeRoute, type ProviderRuntimeState } from "../src/core/provider-runtime-policy.ts";
 import type { RankedProviderModel } from "../src/core/ai-provider-routing.ts";
 
 function candidate(providerId: string, overrides: Partial<RankedProviderModel> = {}): RankedProviderModel {
@@ -59,4 +59,20 @@ test("fails closed on invalid runtime policy and snapshots", () => {
   assert.throws(() => applyProviderRuntimePolicy([candidate("a")], [
     state("a", { concurrency: { inFlight: -1, limit: 4 } })
   ]));
+});
+
+
+test("routing decision fingerprint is deterministic and changes with decision evidence", () => {
+  const first = applyProviderRuntimePolicy([candidate("alpha"), candidate("beta", { score: 70 })], []);
+  const repeat = applyProviderRuntimePolicy([candidate("alpha"), candidate("beta", { score: 70 })], []);
+  const changed = applyProviderRuntimePolicy([candidate("alpha"), candidate("beta", { score: 69 })], []);
+  const fingerprint = fingerprintProviderRuntimeRoute(first);
+  assert.match(fingerprint, /^[a-f0-9]{64}$/);
+  assert.equal(fingerprintProviderRuntimeRoute(repeat), fingerprint);
+  assert.notEqual(fingerprintProviderRuntimeRoute(changed), fingerprint);
+});
+
+test("routing decision fingerprint rejects malformed route evidence", () => {
+  assert.throws(() => fingerprintProviderRuntimeRoute(null as never));
+  assert.throws(() => fingerprintProviderRuntimeRoute({ candidates: [], evaluations: [] }, ""));
 });
