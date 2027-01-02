@@ -31,6 +31,23 @@ export interface ProviderInvocationAuthorizer {
   }): Promise<ProviderInvocationDecision>;
 }
 
+export type ProviderRuntimeRoutingDecision = {
+  policyVersion: "cp49-v1";
+  selectedProviderId?: string;
+  selectedModelId?: string;
+  rankedCandidates: readonly {
+    providerId: string;
+    modelId: string;
+    adjustedScore: number;
+    utilization: number;
+  }[];
+  rejectedCandidates: readonly {
+    providerId: string;
+    modelId: string;
+    reasons: readonly ("provider_runtime_unhealthy" | "provider_capacity_exhausted")[];
+  }[];
+};
+
 export type ProviderInvocationAuditEvent = {
   eventType: "provider.invoke.started" | "provider.invoke.succeeded" |
     "provider.invoke.failed" | "provider.invoke.blocked";
@@ -44,6 +61,8 @@ export type ProviderInvocationAuditEvent = {
   reason?: "permission_missing" | "credentials_unavailable" | "runtime_disabled" |
     "approval_required" | "authorization_unavailable" | "adapter_unavailable" |
     "adapter_failed" | "adapter_timeout" | "invalid_response" | "provider_circuit_open" | "provider_concurrency_limit" | "provider_runtime_unhealthy" | "provider_capacity_exhausted";
+  /** Bounded, payload-free explanation of the runtime route decision. */
+  routingDecision?: ProviderRuntimeRoutingDecision;
 };
 
 export interface ProviderInvocationAuditSink {
@@ -196,6 +215,24 @@ export class ProviderExecutionGateway {
       this.runtimePolicy,
       this.now()
     );
+    const routingDecision = {
+      policyVersion: "cp49-v1" as const,
+      ...(runtimeRoute.candidates[0] ? {
+        selectedProviderId: runtimeRoute.candidates[0].providerId,
+        selectedModelId: runtimeRoute.candidates[0].modelId
+      } : {}),
+      rankedCandidates: runtimeRoute.candidates.slice(0, 128).map(candidate => {
+        const evaluation = runtimeRoute.evaluations.find(item =>
+          item.providerId === candidate.providerId && item.modelId === candidate.modelId);
+        return {
+          providerId: candidate.providerId, modelId: candidate.modelId,
+          adjustedScore: candidate.score, utilization: evaluation?.utilization ?? 0
+        };
+      }),
+      rejectedCandidates: runtimeRoute.evaluations.filter(item => !item.eligible).slice(0, 128)
+        .map(item => ({ providerId: item.providerId, modelId: item.modelId, reasons: [...item.reasons] }))
+    };
+    let routingDecisionAttached = false;
     let attempts = 0;
     const totalCandidates = routeCandidates.length;
     for (const evaluation of runtimeRoute.evaluations.filter(item => !item.eligible)) {
@@ -205,8 +242,10 @@ export class ProviderExecutionGateway {
       await this.record({
         eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
         providerId: evaluation.providerId, modelId: evaluation.modelId, capability: request.capability,
-        attempt: attempts, occurredAt: this.now(), reason
+        attempt: attempts, occurredAt: this.now(), reason,
+        ...(!routingDecisionAttached ? { routingDecision } : {})
       });
+      routingDecisionAttached = true;
     }
     if (runtimeRoute.candidates.length === 0) {
       const capacityBlocked = runtimeRoute.evaluations.some(item =>
@@ -241,8 +280,10 @@ export class ProviderExecutionGateway {
         await this.record({
         eventType: "provider.invoke.started", requestId: plan.requestId, taskId: plan.taskId,
         providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
-        attempt: attempts, occurredAt: this.now()
+        attempt: attempts, occurredAt: this.now(),
+        ...(!routingDecisionAttached ? { routingDecision } : {})
         });
+        routingDecisionAttached = true;
       } catch (error) {
         this.circuitBreaker.release(candidate.providerId);
         throw error;
