@@ -10,6 +10,7 @@ import {
 import { ProviderCircuitBreaker } from "./provider-circuit-breaker.ts";
 import { ProviderConcurrencyLimiter } from "./provider-concurrency-limiter.ts";
 import { ProviderRuntimeDiagnostics } from "./provider-runtime-diagnostics.ts";
+import { applyProviderRuntimePolicy, type ProviderRuntimePolicy } from "./provider-runtime-policy.ts";
 import {
   validateProviderResponse,
   type ProviderResponse
@@ -42,7 +43,7 @@ export type ProviderInvocationAuditEvent = {
   occurredAt: number;
   reason?: "permission_missing" | "credentials_unavailable" | "runtime_disabled" |
     "approval_required" | "authorization_unavailable" | "adapter_unavailable" |
-    "adapter_failed" | "adapter_timeout" | "invalid_response" | "provider_circuit_open" | "provider_concurrency_limit";
+    "adapter_failed" | "adapter_timeout" | "invalid_response" | "provider_circuit_open" | "provider_concurrency_limit" | "provider_runtime_unhealthy" | "provider_capacity_exhausted";
 };
 
 export interface ProviderInvocationAuditSink {
@@ -83,7 +84,8 @@ export class ProviderExecutionError extends Error {
     | "provider_execution_timeout"
     | "provider_execution_failed"
     | "provider_circuit_open"
-    | "provider_concurrency_limited";
+    | "provider_concurrency_limited"
+    | "provider_runtime_unavailable";
 
   constructor(code: ProviderExecutionError["code"]) {
     super(code);
@@ -103,6 +105,7 @@ export class ProviderExecutionGateway {
   private readonly circuitBreaker: ProviderCircuitBreaker;
   private readonly concurrencyLimiter: ProviderConcurrencyLimiter;
   private readonly diagnostics: ProviderRuntimeDiagnostics;
+  private readonly runtimePolicy: ProviderRuntimePolicy;
 
   constructor(options: {
     router: AiProviderRouter;
@@ -118,6 +121,8 @@ export class ProviderExecutionGateway {
     concurrencyLimiter?: ProviderConcurrencyLimiter;
     /** Process-local, privacy-minimizing operational diagnostics. */
     diagnostics?: ProviderRuntimeDiagnostics;
+    /** Trusted runtime ranking and exclusion policy. */
+    runtimePolicy?: ProviderRuntimePolicy;
   }) {
     if (!options.router || !options.adapters ||
         !options.authorizer || typeof options.authorizer.authorize !== "function" ||
@@ -136,6 +141,7 @@ export class ProviderExecutionGateway {
     this.circuitBreaker = options.circuitBreaker ?? new ProviderCircuitBreaker({ now: this.now });
     this.concurrencyLimiter = options.concurrencyLimiter ?? new ProviderConcurrencyLimiter();
     this.diagnostics = options.diagnostics ?? new ProviderRuntimeDiagnostics();
+    this.runtimePolicy = options.runtimePolicy ?? {};
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000) {
       throw new ProviderExecutionError("invalid_provider_execution_request");
     }
@@ -172,10 +178,42 @@ export class ProviderExecutionGateway {
 
     const plan = await this.router.plan(request.route);
     if (!plan.selected) throw new ProviderExecutionError("provider_route_unavailable");
-    const candidates = [plan.selected, ...(request.fallback === "eligible" ? plan.fallbacks : [])];
+    const routeCandidates = [plan.selected, ...(request.fallback === "eligible" ? plan.fallbacks : [])];
+    const runtimeRoute = applyProviderRuntimePolicy(
+      routeCandidates,
+      routeCandidates.map(candidate => {
+        const metrics = this.diagnostics.getSnapshot(candidate.providerId);
+        return {
+          providerId: candidate.providerId,
+          circuit: this.circuitBreaker.getSnapshot(candidate.providerId),
+          concurrency: this.concurrencyLimiter.getSnapshot(candidate.providerId),
+          history: {
+            attemptsSucceeded: metrics.attemptsSucceeded,
+            attemptsFailed: metrics.attemptsFailed
+          }
+        };
+      }),
+      this.runtimePolicy,
+      this.now()
+    );
     let attempts = 0;
+    for (const evaluation of runtimeRoute.evaluations.filter(item => !item.eligible)) {
+      attempts += 1;
+      const reason = evaluation.reasons[0]!;
+      await this.record({
+        eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
+        providerId: evaluation.providerId, modelId: evaluation.modelId, capability: request.capability,
+        attempt: attempts, occurredAt: this.now(), reason
+      });
+    }
+    if (runtimeRoute.candidates.length === 0) {
+      const capacityBlocked = runtimeRoute.evaluations.some(item =>
+        item.reasons.includes("provider_capacity_exhausted"));
+      throw new ProviderExecutionError(capacityBlocked
+        ? "provider_concurrency_limited" : "provider_runtime_unavailable");
+    }
 
-    for (const candidate of candidates) {
+    for (const candidate of runtimeRoute.candidates) {
       attempts += 1;
       if (!this.circuitBreaker.tryAcquire(candidate.providerId)) {
         await this.record({
