@@ -157,7 +157,7 @@ export function fingerprintProviderRuntimeRoute(
         item.providerId.length > 128 || typeof item.modelId !== "string" ||
         !item.modelId.trim() || item.modelId.length > 128 || typeof item.eligible !== "boolean" ||
         !Array.isArray(item.reasons) || item.reasons.length > 2 ||
-        item.reasons.some(reason => !["provider_runtime_unhealthy", "provider_capacity_exhausted"].includes(reason)) ||
+        item.reasons.some((reason: ProviderRuntimeRejectionReason) => !["provider_runtime_unhealthy", "provider_capacity_exhausted"].includes(reason)) ||
         (item.adjustedScore !== undefined && (!Number.isSafeInteger(item.adjustedScore) || item.adjustedScore < 0)) ||
         (item.utilization !== undefined && (!Number.isFinite(item.utilization) || item.utilization < 0 || item.utilization > 1))) {
       throw new Error("invalid_provider_runtime_route");
