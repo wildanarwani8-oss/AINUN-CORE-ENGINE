@@ -410,3 +410,38 @@ test("exposes privacy-minimizing provider diagnostics with circuit and concurren
   assert.equal("prompt" in snapshot.metrics, false);
   assert.equal("output" in snapshot.metrics, false);
 });
+
+
+test("persists a bounded payload-free explanation of the adaptive routing decision", async () => {
+  const candidates = [
+    candidate("first", { qualityScore: 90 }),
+    candidate("second", { qualityScore: 70 })
+  ];
+  const { gateway, events } = setup({ candidates });
+  await gateway.execute({ ...request, fallback: "eligible" });
+  const decisionEvent = events.find(event => event.routingDecision !== undefined);
+  assert.ok(decisionEvent);
+  assert.equal(decisionEvent?.routingDecision?.policyVersion, "cp49-v1");
+  assert.equal(decisionEvent?.routingDecision?.selectedProviderId, "first");
+  assert.deepEqual(
+    decisionEvent?.routingDecision?.rankedCandidates.map(item => item.providerId),
+    ["first", "second"]
+  );
+  assert.deepEqual(decisionEvent?.routingDecision?.rejectedCandidates, []);
+  assert.ok(events.every(event => !("input" in event) && !("output" in event)));
+});
+
+test("fails closed when runtime routing decision audit cannot be persisted", async () => {
+  let adapterCalls = 0;
+  const { gateway } = setup({
+    invoke: () => async () => { adapterCalls += 1; return response(); },
+    audit: async event => {
+      if (event.eventType === "provider.invoke.started" && event.routingDecision) {
+        throw new Error("audit unavailable");
+      }
+    }
+  });
+  await assert.rejects(gateway.execute(request), (error: unknown) =>
+    error instanceof ProviderExecutionError && error.code === "provider_execution_audit_unavailable");
+  assert.equal(adapterCalls, 0);
+});
