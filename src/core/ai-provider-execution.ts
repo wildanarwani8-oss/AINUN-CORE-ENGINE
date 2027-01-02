@@ -8,6 +8,7 @@ import {
   type ProviderInvocation
 } from "./ai-provider-routing.ts";
 import { ProviderCircuitBreaker } from "./provider-circuit-breaker.ts";
+import { ProviderConcurrencyLimiter } from "./provider-concurrency-limiter.ts";
 import {
   validateProviderResponse,
   type ProviderResponse
@@ -40,7 +41,7 @@ export type ProviderInvocationAuditEvent = {
   occurredAt: number;
   reason?: "permission_missing" | "credentials_unavailable" | "runtime_disabled" |
     "approval_required" | "authorization_unavailable" | "adapter_unavailable" |
-    "adapter_failed" | "adapter_timeout" | "invalid_response" | "provider_circuit_open";
+    "adapter_failed" | "adapter_timeout" | "invalid_response" | "provider_circuit_open" | "provider_concurrency_limit";
 };
 
 export interface ProviderInvocationAuditSink {
@@ -74,7 +75,8 @@ export class ProviderExecutionError extends Error {
     | "provider_response_invalid"
     | "provider_execution_timeout"
     | "provider_execution_failed"
-    | "provider_circuit_open";
+    | "provider_circuit_open"
+    | "provider_concurrency_limited";
 
   constructor(code: ProviderExecutionError["code"]) {
     super(code);
@@ -92,6 +94,7 @@ export class ProviderExecutionGateway {
   private readonly now: () => number;
   private readonly timeoutMs: number;
   private readonly circuitBreaker: ProviderCircuitBreaker;
+  private readonly concurrencyLimiter: ProviderConcurrencyLimiter;
 
   constructor(options: {
     router: AiProviderRouter;
@@ -103,6 +106,8 @@ export class ProviderExecutionGateway {
     timeoutMs?: number;
     /** Shared by gateways in one process; inject explicitly for shared lifecycle. */
     circuitBreaker?: ProviderCircuitBreaker;
+    /** Process-local per-provider concurrency admission limit. */
+    concurrencyLimiter?: ProviderConcurrencyLimiter;
   }) {
     if (!options.router || !options.adapters ||
         !options.authorizer || typeof options.authorizer.authorize !== "function" ||
@@ -119,6 +124,7 @@ export class ProviderExecutionGateway {
     this.now = options.now ?? Date.now;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.circuitBreaker = options.circuitBreaker ?? new ProviderCircuitBreaker({ now: this.now });
+    this.concurrencyLimiter = options.concurrencyLimiter ?? new ProviderConcurrencyLimiter();
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000) {
       throw new ProviderExecutionError("invalid_provider_execution_request");
     }
@@ -208,6 +214,18 @@ export class ProviderExecutionGateway {
         throw new ProviderExecutionError("provider_invocation_denied");
       }
 
+      const releaseConcurrency = this.concurrencyLimiter.tryAcquire(candidate.providerId);
+      if (!releaseConcurrency) {
+        this.circuitBreaker.release(candidate.providerId);
+        await this.record({
+          eventType: "provider.invoke.blocked", requestId: plan.requestId, taskId: plan.taskId,
+          providerId: candidate.providerId, modelId: candidate.modelId, capability: request.capability,
+          attempt: attempts, occurredAt: this.now(), reason: "provider_concurrency_limit"
+        });
+        if (request.fallback === "eligible" && attempts < candidates.length) continue;
+        throw new ProviderExecutionError("provider_concurrency_limited");
+      }
+
       const controller = new AbortController();
       const invocation: ProviderInvocation = {
         requestId: plan.requestId, taskId: plan.taskId, modelId: candidate.modelId,
@@ -219,8 +237,12 @@ export class ProviderExecutionGateway {
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
       let timedOut = false;
       try {
+        const adapterPromise = Promise.resolve().then(() => adapter.invoke(invocation));
+        // Keep the admission slot until real adapter work settles. A timeout
+        // only bounds gateway waiting; it cannot forcibly stop a non-cooperative adapter.
+        void adapterPromise.then(releaseConcurrency, releaseConcurrency);
         rawOutput = await Promise.race([
-          adapter.invoke(invocation),
+          adapterPromise,
           new Promise<never>((_resolve, reject) => {
             timeoutHandle = setTimeout(() => {
               timedOut = true;
@@ -230,6 +252,9 @@ export class ProviderExecutionGateway {
           })
         ]);
       } catch {
+        // If invoke threw before an adapter promise could own the lease, release
+        // is still idempotent. If it timed out, the promise callback retains it.
+        releaseConcurrency();
         this.circuitBreaker.recordFailure(candidate.providerId);
         await this.record({
           eventType: "provider.invoke.failed", requestId: plan.requestId, taskId: plan.taskId,
