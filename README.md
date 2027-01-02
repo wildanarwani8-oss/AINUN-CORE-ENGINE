@@ -127,3 +127,12 @@ The SQLite RunStore creates only its own `ainun_runs` table and indexes in the c
 - Blocks calls to an open provider with the safe audit reason `provider_circuit_open`. It may proceed to another CP-42 eligible candidate only when the execution request explicitly enables `fallback: "eligible"`.
 - Circuit state is in-memory and scoped to an injected breaker instance/process. Multi-worker production deployments require shared coordination; no durable or distributed circuit state is claimed.
 - Adds deterministic state-machine and execution-boundary tests. No live provider, external API, paid service, deployment, or main-branch change is included.
+
+
+## CP-47 provider admission control and concurrency governance
+
+- Adds a process-local per-provider in-flight admission limiter with a trusted server-composition default of four concurrent adapter invocations.
+- Rejects excess work with the safe audit reason `provider_concurrency_limit`; an explicitly enabled eligible fallback may proceed to another candidate.
+- Releases admission leases when the underlying adapter promise settles. A gateway timeout does not free capacity while non-cooperative adapter work may still be running; this avoids exceeding the configured real in-flight bound.
+- Limits are scoped to a limiter instance/process. Multi-worker deployments require shared coordination and are not claimed.
+- Adds deterministic tests for concurrency caps, provider isolation, idempotent release, and timeout lease retention. No live provider, external API, paid service, deployment, or main-branch change is included.
